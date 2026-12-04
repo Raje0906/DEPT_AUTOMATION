@@ -1167,7 +1167,7 @@ router.post('/:id/office-bearers', verifyToken, async (req, res) => {
   } catch (err) {
     await client.query('ROLLBACK');
     console.error('[Clubs] Error assigning office bearer:', err);
-    res.status(500).json({ error: err.message || 'Failed to assign office bearer' });
+    res.status(500).json({ error: 'Failed to assign office bearer' });
   } finally {
     client.release();
   }
@@ -1328,7 +1328,7 @@ router.post('/:id/propose-event', verifyToken, async (req, res) => {
     });
   } catch (err) {
     console.error('[Clubs] Error proposing event:', err);
-    res.status(500).json({ error: err.message || 'Failed to propose event' });
+    res.status(500).json({ error: 'Failed to propose event' });
   }
 });
 

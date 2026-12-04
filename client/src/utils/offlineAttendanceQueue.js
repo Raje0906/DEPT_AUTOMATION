@@ -1,0 +1,93 @@
+const QUEUE_STORAGE_KEY = 'wadia_attendance_offline_queue_v1';
+const CACHE_STORAGE_PREFIX = 'wadia_attendance_today_cache_v1_';
+
+export function generateClientUid() {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `att_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+}
+
+export function getPendingAttendanceQueue() {
+  try {
+    const raw = localStorage.getItem(QUEUE_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function savePendingQueue(items) {
+  localStorage.setItem(QUEUE_STORAGE_KEY, JSON.stringify(items));
+  window.dispatchEvent(new CustomEvent('attendance-queue-changed', { detail: { count: items.length } }));
+}
+
+export function queueOfflineAttendance(payload) {
+  const queue = getPendingAttendanceQueue();
+  const entry = {
+    ...payload,
+    client_uid: payload.client_uid || generateClientUid(),
+    queued_at: new Date().toISOString(),
+  };
+  // Replace if same timetable_slot_id + session_date is already queued locally
+  const filtered = queue.filter(
+    item => !(entry.timetable_slot_id && item.timetable_slot_id === entry.timetable_slot_id && item.session_date === entry.session_date)
+  );
+  filtered.push(entry);
+  savePendingQueue(filtered);
+  return entry;
+}
+
+export async function syncPendingAttendanceQueue(api) {
+  const queue = getPendingAttendanceQueue();
+  if (!queue.length || !navigator.onLine) {
+    return { synced: 0, remaining: queue.length };
+  }
+
+  const remaining = [];
+  let synced = 0;
+
+  for (const item of queue) {
+    try {
+      await api.post('/attendance/sessions', item);
+      synced++;
+    } catch (err) {
+      // Keep in queue only on network/5xx errors; drop 4xx validation errors so queue doesn't jam forever
+      if (!err.response || err.response.status >= 500) {
+        remaining.push(item);
+      }
+    }
+  }
+
+  savePendingQueue(remaining);
+  return { synced, remaining: remaining.length };
+}
+
+export function cacheTodaySchedule(facultyId, dateStr, data) {
+  try {
+    localStorage.setItem(`${CACHE_STORAGE_PREFIX}${facultyId}_${dateStr}`, JSON.stringify({
+      cached_at: new Date().toISOString(),
+      data,
+    }));
+  } catch {
+    // Ignore quota errors
+  }
+}
+
+export function getCachedTodaySchedule(facultyId, dateStr) {
+  try {
+    const raw = localStorage.getItem(`${CACHE_STORAGE_PREFIX}${facultyId}_${dateStr}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed?.data || null;
+  } catch {
+    return null;
+  }
+}
+
+export function sortByRollNo(list = []) {
+  return [...list].sort((a, b) =>
+    String(a?.roll_no || '').localeCompare(String(b?.roll_no || ''), undefined, { numeric: true, sensitivity: 'base' })
+  );
+}

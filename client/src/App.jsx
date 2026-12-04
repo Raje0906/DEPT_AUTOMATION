@@ -19,6 +19,7 @@ import SeminarGroupRegistration from './pages/student/SeminarGroupRegistration'
 import StudentMagazine from './pages/student/StudentMagazine'
 import StudentClubActivities from './pages/student/StudentClubActivities'
 import StudentFeedback from './pages/student/StudentFeedback'
+import StudentAttendance from './pages/student/StudentAttendance'
 
 // Faculty
 import FacultyDashboard from './pages/faculty/FacultyDashboard'
@@ -38,6 +39,8 @@ import RemedialClasses from './pages/faculty/RemedialClasses'
 import InsemMarksheetAnalysis from './pages/faculty/InsemMarksheetAnalysis'
 import EndTermInternalMarksheet from './pages/faculty/EndTermInternalMarksheet'
 import ClassTeacherNamelist from './pages/faculty/ClassTeacherNamelist'
+import TakeAttendancePWA from './pages/faculty/TakeAttendancePWA'
+import ClassTeacherDefaulters from './pages/faculty/ClassTeacherDefaulters'
 
 // HOD
 import HODDashboard from './pages/hod/HODDashboard'
@@ -49,6 +52,8 @@ import HODAnalytics from './pages/hod/HODAnalytics'
 import HODProjectView from './pages/hod/HODProjectView'
 import HODMagazineApprovals from './pages/hod/HODMagazineApprovals'
 import TermRollover from './pages/hod/TermRollover'
+import HODAttendance from './pages/hod/HODAttendance'
+import TimetableManager from './pages/hod/TimetableManager'
 
 // Seminar Tool
 import SeminarSessions from './pages/seminar/SeminarSessions'
@@ -58,7 +63,6 @@ import SeminarReview from './pages/seminar/SeminarReview'
 import SeminarGuideView from './pages/seminar/SeminarGuideView'
 import SeminarEvaluation from './pages/seminar/SeminarEvaluation'
 import SeminarMarksOverview from './pages/seminar/SeminarMarksOverview'
-import SeminarImportAssignWorkflow from './pages/seminar/SeminarImportAssignWorkflow'
 import SeminarSchedule from './pages/seminar/SeminarSchedule'
 import SeminarMetricsConfig from './pages/seminar/SeminarMetricsConfig'
 
@@ -90,6 +94,9 @@ function MagazineCreatorLayout({ children }) {
 }
 function FeedbackCoordinatorLayout({ children }) {
   return <ProtectedRoute requireFeedbackCoordinator={true}><Layout>{children}</Layout></ProtectedRoute>
+}
+function ClassTeacherLayout({ children }) {
+  return <ProtectedRoute requireClassTeacher={true}><Layout>{children}</Layout></ProtectedRoute>
 }
 // Alumni pages are accessible to any authenticated user (no role restriction)
 function AnyLayout({ children }) {
@@ -123,6 +130,7 @@ export default function App() {
             <Route path="/student/magazine/view/:id" element={<ProtectedRoute role="student"><OnlineMagazineViewer /></ProtectedRoute>} />
             <Route path="/student/clubs" element={<StudentLayout><StudentClubActivities /></StudentLayout>} />
             <Route path="/student/feedback" element={<StudentLayout><StudentFeedback /></StudentLayout>} />
+            <Route path="/student/attendance" element={<StudentLayout><StudentAttendance /></StudentLayout>} />
 
             {/* Faculty */}
             <Route path="/faculty" element={<FacultyLayout><FacultyDashboard /></FacultyLayout>} />
@@ -144,6 +152,9 @@ export default function App() {
             <Route path="/faculty/clubs" element={<FacultyLayout><ManageClubs /></FacultyLayout>} />
             <Route path="/hod/clubs" element={<Navigate to="/hod" replace />} />
             <Route path="/faculty/class-namelist" element={<AnyLayout><ClassTeacherNamelist /></AnyLayout>} />
+            <Route path="/faculty/attendance" element={<FacultyLayout><TakeAttendancePWA /></FacultyLayout>} />
+            <Route path="/faculty/attendance/defaulters" element={<ClassTeacherLayout><ClassTeacherDefaulters /></ClassTeacherLayout>} />
+            <Route path="/faculty/timetable" element={<ClassTeacherLayout><TimetableManager /></ClassTeacherLayout>} />
 
             {/* Seminar Tool — Coordinator */}
             <Route path="/faculty/seminar" element={<CoordinatorLayout><SeminarSessions /></CoordinatorLayout>} />
@@ -180,6 +191,8 @@ export default function App() {
             <Route path="/hod/rollover" element={<HODLayout><TermRollover /></HODLayout>} />
             <Route path="/hod/analytics" element={<HODLayout><HODAnalytics /></HODLayout>} />
             <Route path="/hod/projects" element={<HODLayout><HODProjectView /></HODLayout>} />
+            <Route path="/hod/attendance" element={<HODLayout><HODAttendance /></HODLayout>} />
+            <Route path="/hod/timetable" element={<HODLayout><TimetableManager /></HODLayout>} />
 
             {/* Alumni */}
             <Route path="/alumni/feedback" element={<AnyLayout><AlumniFeedback /></AnyLayout>} />

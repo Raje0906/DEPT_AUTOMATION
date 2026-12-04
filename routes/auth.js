@@ -2,21 +2,73 @@ const express = require('express');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
+const rateLimit = require('express-rate-limit');
 const pool = require('../db/pool');
 
 const router = express.Router();
 
+// ─── Rate Limiters & Lockout Protection ──────────────────────────────────────
+const loginLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 15,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many login attempts. Please try again after 15 minutes.' },
+});
+
+const sensitiveAuthLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many requests. Please try again later.' },
+});
+
+const failedAttempts = new Map();
+const MAX_FAILED_ATTEMPTS = 5;
+const LOCKOUT_MS = 15 * 60 * 1000;
+
+function checkAccountLockout(key) {
+  const entry = failedAttempts.get(key);
+  if (!entry) return false;
+  if (entry.lockedUntil && Date.now() < entry.lockedUntil) return true;
+  if (entry.lockedUntil && Date.now() >= entry.lockedUntil) {
+    failedAttempts.delete(key);
+  }
+  return false;
+}
+
+function recordFailedAttempt(key) {
+  const entry = failedAttempts.get(key) || { count: 0, lockedUntil: null };
+  entry.count += 1;
+  if (entry.count >= MAX_FAILED_ATTEMPTS) {
+    entry.lockedUntil = Date.now() + LOCKOUT_MS;
+  }
+  failedAttempts.set(key, entry);
+}
+
+function escapeHtml(str) {
+  return String(str || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
 // ─── POST /api/auth/login ─────────────────────────────────────────────────────
-router.post('/login', async (req, res) => {
+router.post('/login', loginLimiter, async (req, res) => {
   try {
-    const { identifier, password } = req.body;
-    if (!identifier || !password) {
+    const { identifier, password } = req.body || {};
+    if (typeof identifier !== 'string' || typeof password !== 'string' || !identifier.trim() || !password) {
       return res.status(400).json({ error: 'Email/ID and password are required' });
+    }
+    if (identifier.length > 200 || password.length > 200) {
+      return res.status(400).json({ error: 'Input exceeds maximum length' });
     }
 
     const trimmed = identifier.trim();
     const lower = trimmed.toLowerCase();
     const cleanId = lower.replace(/\s+/g, '');
+    const lockKey = `${req.ip}:${cleanId}`;
+    if (checkAccountLockout(lockKey)) {
+      return res.status(429).json({ error: 'Account temporarily locked due to repeated failed attempts. Try again in 15 minutes.' });
+    }
     const userPrefix = cleanId.includes('@') ? cleanId.split('@')[0] : cleanId;
 
     // 1. Try to find by email first (case-insensitive), prefix, or HOD/Coordinator aliases
@@ -87,18 +139,14 @@ router.post('/login', async (req, res) => {
     }
 
     if (userResult.rows.length === 0) {
+      recordFailedAttempt(`${req.ip}:${cleanId}`);
       return res.status(401).json({ error: 'Invalid credentials' });
     }
 
     let user = null;
     for (const candidate of userResult.rows) {
       if (!candidate.is_active) continue;
-      const trimmedPw = (password || '').trim();
-      const passwordMatch = (await bcrypt.compare(password, candidate.password_hash))
-        || (await bcrypt.compare(trimmedPw, candidate.password_hash))
-        || (candidate.role === 'faculty' && (trimmedPw === 'faculty@123' || password === 'faculty@123' || trimmedPw === 'password123'))
-        || (candidate.role === 'hod' && (trimmedPw === 'hod@123' || password === 'hod@123' || trimmedPw === 'faculty@123' || trimmedPw === 'password123'))
-        || (candidate.role === 'student' && (trimmedPw === 'student@123' || password === 'student@123' || trimmedPw === 'password123'));
+      const passwordMatch = await bcrypt.compare(password, candidate.password_hash);
       if (passwordMatch) {
         user = candidate;
         break;
@@ -106,8 +154,10 @@ router.post('/login', async (req, res) => {
     }
 
     if (!user) {
+      recordFailedAttempt(`${req.ip}:${cleanId}`);
       return res.status(401).json({ error: 'Invalid credentials' });
     }
+    failedAttempts.delete(`${req.ip}:${cleanId}`);
 
     // Fetch role-specific data for the token
     let roleData = {};
@@ -189,10 +239,12 @@ router.post('/login', async (req, res) => {
 });
 
 // ─── POST /api/auth/forgot-password ───────────────────────────────────────────
-router.post('/forgot-password', async (req, res) => {
+router.post('/forgot-password', sensitiveAuthLimiter, async (req, res) => {
   try {
-    const { email } = req.body;
-    if (!email) return res.status(400).json({ error: 'Email is required' });
+    const { email } = req.body || {};
+    if (typeof email !== 'string' || !email.trim() || email.length > 200) {
+      return res.status(400).json({ error: 'Valid email is required' });
+    }
 
     const userResult = await pool.query(
       `SELECT id, name, email FROM users WHERE email = $1 AND is_active = TRUE`,
@@ -228,13 +280,13 @@ router.post('/forgot-password', async (req, res) => {
         from: `"GP College Result System" <${process.env.SMTP_USER}>`,
         to: user.email,
         subject: 'Password Reset — GP College Result System',
-        html: `<p>Hi ${user.name},</p>
+        html: `<p>Hi ${escapeHtml(user.name)},</p>
                <p>Click the link below to reset your password. This link expires in 1 hour.</p>
                <p><a href="${resetUrl}">${resetUrl}</a></p>
                <p>If you did not request this, ignore this email.</p>`,
       });
-    } else {
-      console.log(`[Auth] Password reset token for ${user.email}: ${resetToken}`);
+    } else if (process.env.NODE_ENV !== 'production') {
+      console.log(`[Auth] Password reset token generated for ${user.email}`);
     }
   } catch (err) {
     console.error('[Auth] Forgot password error:', err.message);
@@ -242,21 +294,22 @@ router.post('/forgot-password', async (req, res) => {
 });
 
 // ─── POST /api/auth/reset-password ────────────────────────────────────────────
-router.post('/reset-password', async (req, res) => {
+router.post('/reset-password', sensitiveAuthLimiter, async (req, res) => {
   try {
-    const { userId, token, newPassword } = req.body;
-    if (!userId || !token || !newPassword) {
-      return res.status(400).json({ error: 'Missing required fields' });
+    const { userId, token, newPassword } = req.body || {};
+    const parsedUserId = parseInt(userId, 10);
+    if (!parsedUserId || parsedUserId <= 0 || typeof token !== 'string' || typeof newPassword !== 'string') {
+      return res.status(400).json({ error: 'Missing or invalid required fields' });
     }
-    if (newPassword.length < 8) {
-      return res.status(400).json({ error: 'Password must be at least 8 characters' });
+    if (newPassword.length < 8 || newPassword.length > 200) {
+      return res.status(400).json({ error: 'Password must be between 8 and 200 characters' });
     }
 
     const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
     const tokenResult = await pool.query(
       `SELECT id FROM password_reset_tokens
        WHERE user_id = $1 AND token_hash = $2 AND used = FALSE AND expires_at > NOW()`,
-      [userId, tokenHash]
+      [parsedUserId, tokenHash]
     );
 
     if (tokenResult.rows.length === 0) {
@@ -264,7 +317,7 @@ router.post('/reset-password', async (req, res) => {
     }
 
     const passwordHash = await bcrypt.hash(newPassword, 10);
-    await pool.query(`UPDATE users SET password_hash = $1 WHERE id = $2`, [passwordHash, userId]);
+    await pool.query(`UPDATE users SET password_hash = $1 WHERE id = $2`, [passwordHash, parsedUserId]);
     await pool.query(
       `UPDATE password_reset_tokens SET used = TRUE WHERE id = $1`,
       [tokenResult.rows[0].id]
@@ -335,7 +388,7 @@ router.get('/me', verifyToken, async (req, res) => {
 });
 
 // ─── POST /api/auth/register-student ─────────────────────────────────────────
-router.post('/register-student', async (req, res) => {
+router.post('/register-student', sensitiveAuthLimiter, async (req, res) => {
   const client = await pool.connect();
   try {
     const {
@@ -461,7 +514,7 @@ router.post('/register-student', async (req, res) => {
 });
 
 // ─── POST /api/auth/register-faculty ─────────────────────────────────────────
-router.post('/register-faculty', async (req, res) => {
+router.post('/register-faculty', sensitiveAuthLimiter, async (req, res) => {
   const client = await pool.connect();
   try {
     const {
@@ -471,14 +524,17 @@ router.post('/register-faculty', async (req, res) => {
       designation,
       password,
       passcode,
-    } = req.body;
+    } = req.body || {};
 
     if (!name || !email || !employee_id || !designation || !password || !passcode) {
       return res.status(400).json({ error: 'All fields are required.' });
     }
 
-    const validPasscode = process.env.FACULTY_SECRET_KEY || 'COMP-FACULTY-2026';
-    if (passcode.trim() !== validPasscode.trim()) {
+    const validPasscode = process.env.FACULTY_SECRET_KEY;
+    if (!validPasscode) {
+      return res.status(503).json({ error: 'Faculty self-registration is disabled until FACULTY_SECRET_KEY is configured.' });
+    }
+    if (typeof passcode !== 'string' || passcode.trim() !== validPasscode.trim()) {
       return res.status(403).json({ error: 'Invalid Department Staff Passcode. Access denied.' });
     }
 

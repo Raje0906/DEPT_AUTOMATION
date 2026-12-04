@@ -3,11 +3,16 @@ const multer = require('multer');
 const XLSX = require('xlsx');
 const pool = require('../db/pool');
 const { verifyToken, requireRole } = require('../middleware/auth');
+const { spreadsheetFileFilter } = require('../middleware/validate');
 const { buildFormResponsesWorkbook, buildGuideAssignmentsWorkbook, buildExaminerAssignmentsWorkbook, buildScoreReportWorkbook } = require('../services/projectExporter');
 const { importBEProjectWorkbook } = require('../services/projectImporter');
 const router = express.Router();
 
-const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024 } });
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 15 * 1024 * 1024 },
+  fileFilter: spreadsheetFileFilter,
+});
 
 // Helper: Get faculty ID for logged in user
 async function getFacultyId(userId) {

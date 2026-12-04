@@ -4,6 +4,7 @@ const express = require('express');
 const multer = require('multer');
 const pool = require('../db/pool');
 const { verifyToken } = require('../middleware/auth');
+const { spreadsheetFileFilter } = require('../middleware/validate');
 const {
   validateAndParseFile,
   getSheetPreviewAndRows,
@@ -20,6 +21,7 @@ const router = express.Router();
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 5 * 1024 * 1024 }, // 5 MB
+  fileFilter: spreadsheetFileFilter,
 });
 
 // In-memory cache for parsed upload sessions (keyed by sessionId)

@@ -4,7 +4,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { isAuthorizedMagazineCreator } from '../utils/magazinePermissions';
 import { isAuthorizedFeedbackCoordinator } from '../utils/feedbackPermissions';
 
-export default function ProtectedRoute({ children, role, requireCoordinator, requireMagazineCreator, requireFeedbackCoordinator }) {
+export default function ProtectedRoute({ children, role, requireCoordinator, requireMagazineCreator, requireFeedbackCoordinator, requireClassTeacher }) {
   const { user, loading } = useAuth();
 
   if (loading) {
@@ -24,6 +24,10 @@ export default function ProtectedRoute({ children, role, requireCoordinator, req
   }
 
   if (requireCoordinator && user.role === 'faculty' && !user.is_seminar_coordinator) {
+    return <Navigate to="/faculty" replace />;
+  }
+
+  if (requireClassTeacher && user.role === 'faculty' && !user.is_class_teacher && !(user.class_teacher_classes?.length > 0)) {
     return <Navigate to="/faculty" replace />;
   }
 

@@ -1,13 +1,25 @@
 const { Pool } = require('pg');
+const fs = require('fs');
 require('dotenv').config();
 
 const hasDatabaseUrl = Boolean(process.env.DATABASE_URL);
 const isRemote = hasDatabaseUrl && !process.env.DATABASE_URL.includes('localhost') && !process.env.DATABASE_URL.includes('127.0.0.1');
 
+function buildSslConfig() {
+  if (!isRemote) return false;
+  if (process.env.DB_SSL_CA && fs.existsSync(process.env.DB_SSL_CA)) {
+    return {
+      rejectUnauthorized: true,
+      ca: fs.readFileSync(process.env.DB_SSL_CA, 'utf8'),
+    };
+  }
+  return { rejectUnauthorized: process.env.DB_SSL_REJECT_UNAUTHORIZED === 'true' };
+}
+
 const poolConfig = hasDatabaseUrl
   ? {
       connectionString: process.env.DATABASE_URL,
-      ssl: isRemote ? { rejectUnauthorized: false } : false,
+      ssl: buildSslConfig(),
       max: parseInt(process.env.DB_POOL_MAX || '10', 10),
       idleTimeoutMillis: 30000,
       connectionTimeoutMillis: 15000,

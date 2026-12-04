@@ -1055,7 +1055,7 @@ router.post('/term-rollover/execute', async (req, res) => {
   } catch (err) {
     await client.query('ROLLBACK');
     console.error('[HOD] Term rollover execution error:', err.message);
-    res.status(500).json({ error: 'Term rollover failed: ' + err.message });
+    res.status(500).json({ error: 'Term rollover failed' });
   } finally {
     client.release();
   }
