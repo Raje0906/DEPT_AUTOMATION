@@ -286,69 +286,74 @@ export default function SeminarSessions() {
                 </div>
               </div>
 
-              {/* Action Buttons */}
-              <div className="flex flex-wrap items-center gap-2 pt-3.5 border-t border-[var(--rule)]">
+              {/* Action Buttons (Vertical List) */}
+              <div className="flex flex-col gap-2 pt-3.5 border-t border-[var(--rule)]">
                 {s.status === 'PUBLISHED' && (
                   <>
                     <button
                       type="button"
                       id={`btn-schedule-session-${s.id}`}
                       onClick={() => navigate('/faculty/seminar/schedule', { state: { sessionId: s.id } })}
-                      className="h-8 px-3 inline-flex items-center text-xs font-semibold border border-[#D4D0C8] text-[#1E2D5A] rounded-md bg-white hover:bg-slate-50 transition-colors shadow-2xs"
+                      className="w-full h-9 px-3.5 flex items-center justify-between text-xs font-semibold border border-[#D4D0C8] text-[#1E2D5A] rounded-lg bg-white hover:bg-slate-50 transition-colors shadow-2xs"
                     >
-                      Schedule presentation
+                      <span>Schedule presentation</span>
+                      <span className="text-slate-400">→</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => navigate(`/faculty/seminar/metrics?session_id=${s.id}`)}
-                      className="h-8 px-3 inline-flex items-center gap-1.5 text-xs font-semibold border border-blue-200 text-[#1E2D5A] bg-blue-50/70 hover:bg-blue-100 rounded-md transition-colors shadow-2xs"
+                      className="w-full h-9 px-3.5 flex items-center justify-between text-xs font-semibold border border-blue-200 text-[#1E2D5A] bg-blue-50/70 hover:bg-blue-100 rounded-lg transition-colors shadow-2xs"
                       title="Seminar Coordinator: Configure Rubric Metrics for this session"
                     >
-                      Configure Metrics
+                      <span>Configure Metrics</span>
+                      <span className="text-blue-500">→</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => navigate(`/faculty/seminar/evaluate?session_id=${s.id}`)}
-                      className="h-8 px-3 inline-flex items-center gap-1 text-xs font-semibold border border-slate-200 text-slate-700 bg-white hover:bg-slate-50 rounded-md transition-colors shadow-2xs"
+                      className="w-full h-9 px-3.5 flex items-center justify-between text-xs font-semibold border border-slate-200 text-slate-700 bg-white hover:bg-slate-50 rounded-lg transition-colors shadow-2xs"
                       title="View Consolidated Evaluation Marksheet"
                     >
-                      Evaluation Sheet
+                      <span>Evaluation Sheet</span>
+                      <span className="text-slate-400">→</span>
                     </button>
                   </>
                 )}
                 <button
                   type="button"
                   onClick={() => navigate(`/faculty/seminar/${s.id}/upload`)}
-                  className="h-8 px-3 inline-flex items-center text-xs font-semibold border border-[var(--rule)] text-slate-700 rounded-md bg-white hover:bg-slate-50 hover:text-[var(--navy)] transition-colors shadow-2xs"
+                  className="w-full h-9 px-3.5 flex items-center justify-between text-xs font-semibold border border-[var(--rule)] text-slate-700 rounded-lg bg-white hover:bg-slate-50 hover:text-[var(--navy)] transition-colors shadow-2xs"
                 >
-                  Submissions ({s.group_count || 0})
+                  <span>Submissions ({s.group_count || 0})</span>
+                  <span className="text-slate-400">→</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => navigate(getNextStep(s))}
-                  className="h-8 px-3.5 inline-flex items-center text-xs font-semibold bg-[var(--navy)] text-white rounded-md hover:bg-[#2a3d7a] transition-colors shadow-2xs"
+                  className="w-full h-9 px-3.5 flex items-center justify-between text-xs font-semibold bg-[var(--navy)] text-white rounded-lg hover:bg-[#2a3d7a] transition-colors shadow-2xs"
                 >
-                  {s.status === 'PUBLISHED' ? 'Review & Export' : 'Continue →'}
+                  <span>{s.status === 'PUBLISHED' ? 'Review & Export' : 'Continue'}</span>
+                  <span>→</span>
                 </button>
                 {s.status === 'PUBLISHED' ? (
                   <button
                     type="button"
                     onClick={() => handleUnpublishSession(s)}
                     disabled={publishingId === s.id}
-                    className="h-8 px-2.5 inline-flex items-center text-xs font-medium border border-amber-300 text-amber-900 bg-amber-50 hover:bg-amber-100 rounded-md transition-colors shadow-2xs"
+                    className="w-full h-9 px-3.5 flex items-center justify-between text-xs font-medium border border-amber-300 text-amber-900 bg-amber-50 hover:bg-amber-100 rounded-lg transition-colors shadow-2xs"
                     title="Depublish session back to draft (keeps all group responses)"
                   >
-                    Unpublish
+                    <span>Unpublish</span>
                   </button>
                 ) : (
                   <button
                     type="button"
                     onClick={() => handlePublishSession(s)}
                     disabled={publishingId === s.id}
-                    className="h-8 px-2.5 inline-flex items-center text-xs font-medium border border-emerald-300 text-emerald-900 bg-emerald-50 hover:bg-emerald-100 rounded-md transition-colors shadow-2xs"
+                    className="w-full h-9 px-3.5 flex items-center justify-between text-xs font-medium border border-emerald-300 text-emerald-900 bg-emerald-50 hover:bg-emerald-100 rounded-lg transition-colors shadow-2xs"
                     title="Publish session to make schedules active"
                   >
-                    Publish session
+                    <span>Publish session</span>
                   </button>
                 )}
                 <button
@@ -356,8 +361,9 @@ export default function SeminarSessions() {
                   onClick={() => handleDelete(s)}
                   disabled={deletingId === s.id}
                   title="Remove Session"
-                  className="h-8 w-8 inline-flex items-center justify-center text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-md border border-[var(--rule)] hover:border-red-200 transition-colors"
+                  className="w-full h-9 px-3.5 flex items-center justify-between text-xs font-medium text-slate-500 hover:text-red-600 hover:bg-red-50 rounded-lg border border-[var(--rule)] hover:border-red-200 transition-colors"
                 >
+                  <span>Remove Session</span>
                   <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
                     <path strokeLinecap="round" strokeLinejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
                   </svg>
