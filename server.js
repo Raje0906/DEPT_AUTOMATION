@@ -20,34 +20,55 @@ const clubRoutes        = require('./routes/clubs');
 const magazineRoutes    = require('./routes/magazines');
 const feedbackRoutes    = require('./routes/feedback');
 const notificationRoutes = require('./routes/notifications');
+const timetableRoutes    = require('./routes/timetable');
+const attendanceRoutes   = require('./routes/attendance');
 const whatsappService   = require('./services/whatsappService');
 
 const app = express();
+app.set('trust proxy', 1);
+
+if (!process.env.JWT_SECRET) {
+  console.error('[Fatal] JWT_SECRET environment variable must be configured.');
+  process.exit(1);
+}
+
+const allowedOrigins = (process.env.CLIENT_URL || '')
+  .split(',')
+  .map(u => u.trim().replace(/\/+$/, ''))
+  .filter(u => u && u !== '*');
 
 // ─── Security & parsing ───────────────────────────────────────────────────────
 app.use(helmet({
-  crossOriginResourcePolicy: { policy: 'cross-origin' },
-  contentSecurityPolicy: false // Allow inline scripts/styles in production SPA build
+  crossOriginResourcePolicy: { policy: 'same-origin' },
+  hsts: { maxAge: 31536000, includeSubDomains: true, preload: true },
+  contentSecurityPolicy: {
+    directives: {
+      defaultSrc: ["'self'"],
+      scriptSrc: ["'self'"],
+      styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
+      fontSrc: ["'self'", 'https://fonts.gstatic.com', 'data:'],
+      imgSrc: ["'self'", 'data:', 'blob:'],
+      connectSrc: ["'self'", ...allowedOrigins],
+      frameAncestors: ["'none'"],
+      objectSrc: ["'none'"],
+      baseUri: ["'self'"],
+    },
+  },
 }));
 
 app.use(cors({
   origin: (origin, callback) => {
-    if (!origin || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) {
-      return callback(null, true);
-    }
-    if (!process.env.CLIENT_URL || process.env.CLIENT_URL === '*') {
-      return callback(null, true);
-    }
+    // Allow non-browser same-origin / CLI requests without Origin header
+    if (!origin) return callback(null, true);
     const cleanOrigin = origin.replace(/\/+$/, '');
-    const allowedOrigins = process.env.CLIENT_URL.split(',').map(u => u.trim().replace(/\/+$/, ''));
-    if (allowedOrigins.includes(cleanOrigin) || allowedOrigins.includes('*')) {
+    const isLocalhost = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(cleanOrigin);
+    if (isLocalhost && process.env.NODE_ENV !== 'production') {
       return callback(null, true);
     }
-    // Allow vercel preview / branch domains if vercel is configured
-    if (allowedOrigins.some(u => u.includes('vercel.app')) && cleanOrigin.endsWith('.vercel.app')) {
+    if (allowedOrigins.includes(cleanOrigin)) {
       return callback(null, true);
     }
-    callback(new Error(`Not allowed by CORS: ${origin}`));
+    return callback(new Error('CORS policy: origin not allowed'));
   },
   credentials: true,
 }));
@@ -68,6 +89,8 @@ app.use('/api/clubs',        clubRoutes);
 app.use('/api/magazines',    magazineRoutes);
 app.use('/api/feedback',     feedbackRoutes);
 app.use('/api/notifications', notificationRoutes);
+app.use('/api/timetable',    timetableRoutes);
+app.use('/api/attendance',   attendanceRoutes);
 
 // ─── Root & Health check ─────────────────────────────────────────────────────
 app.get('/', (req, res) => {

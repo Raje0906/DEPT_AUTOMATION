@@ -1095,9 +1095,212 @@ async function runMigrations() {
       CREATE INDEX IF NOT EXISTS idx_feedback_resp_sub ON feedback_responses(submission_id);
       CREATE INDEX IF NOT EXISTS idx_feedback_resp_fac ON feedback_responses(faculty_id);
       CREATE INDEX IF NOT EXISTS idx_feedback_resp_subj ON feedback_responses(subject_id);
+
+      -- ─── TIMETABLE & ATTENDANCE MONITORING SYSTEM ───────────────────────────
+      ALTER TABLE students ADD COLUMN IF NOT EXISTS lab_batch VARCHAR(20);
+      ALTER TABLE students ADD COLUMN IF NOT EXISTS mobile VARCHAR(30);
+
+      CREATE TABLE IF NOT EXISTS timetable_slots (
+        id              SERIAL PRIMARY KEY,
+        academic_year   VARCHAR(20) NOT NULL DEFAULT '2026-27',
+        semester        INTEGER NOT NULL CHECK (semester BETWEEN 1 AND 8),
+        division        VARCHAR(30) NOT NULL,
+        day_of_week     INTEGER NOT NULL CHECK (day_of_week BETWEEN 1 AND 6),
+        slot_number     INTEGER NOT NULL CHECK (slot_number BETWEEN 1 AND 10),
+        start_time      VARCHAR(10) NOT NULL,
+        end_time        VARCHAR(10) NOT NULL,
+        subject_id      INTEGER REFERENCES subjects(id) ON DELETE SET NULL,
+        subject_label   VARCHAR(100) NOT NULL,
+        faculty_id      INTEGER REFERENCES faculty(id) ON DELETE SET NULL,
+        faculty_abbr    VARCHAR(50),
+        co_faculty_ids  INTEGER[] DEFAULT '{}',
+        session_type    VARCHAR(30) NOT NULL DEFAULT 'THEORY'
+                        CHECK (session_type IN ('THEORY','PRACTICAL','TUTORIAL','PROJECT','COUNSELLING')),
+        lab_batch       VARCHAR(20) NOT NULL DEFAULT 'ALL',
+        room_no         VARCHAR(40),
+        effective_from  DATE DEFAULT '2026-10-05',
+        effective_to    DATE,
+        is_active       BOOLEAN DEFAULT TRUE,
+        created_at      TIMESTAMPTZ DEFAULT NOW(),
+        UNIQUE(academic_year, semester, division, day_of_week, slot_number, lab_batch, subject_label)
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_tt_faculty_day ON timetable_slots(faculty_id, day_of_week, is_active);
+      CREATE INDEX IF NOT EXISTS idx_tt_div_day ON timetable_slots(academic_year, semester, division, day_of_week);
+
+      CREATE TABLE IF NOT EXISTS academic_holidays (
+        id                  SERIAL PRIMARY KEY,
+        holiday_date        DATE NOT NULL,
+        academic_year       VARCHAR(20) NOT NULL DEFAULT '2026-27',
+        title               VARCHAR(200) NOT NULL,
+        applies_to_division VARCHAR(30) NOT NULL DEFAULT 'ALL',
+        created_by          INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        created_at          TIMESTAMPTZ DEFAULT NOW(),
+        UNIQUE(holiday_date, academic_year, applies_to_division)
+      );
+
+      CREATE TABLE IF NOT EXISTS attendance_sessions (
+        id                   SERIAL PRIMARY KEY,
+        client_uid           VARCHAR(100) UNIQUE,
+        timetable_slot_id    INTEGER REFERENCES timetable_slots(id) ON DELETE SET NULL,
+        subject_id           INTEGER REFERENCES subjects(id) ON DELETE SET NULL,
+        subject_label        VARCHAR(100) NOT NULL,
+        scheduled_faculty_id INTEGER REFERENCES faculty(id) ON DELETE SET NULL,
+        marked_by_faculty_id INTEGER REFERENCES faculty(id) ON DELETE SET NULL,
+        marked_by_user_id    INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        semester             INTEGER NOT NULL,
+        academic_year        VARCHAR(20) NOT NULL DEFAULT '2026-27',
+        division             VARCHAR(30) NOT NULL,
+        lab_batch            VARCHAR(20) NOT NULL DEFAULT 'ALL',
+        session_type         VARCHAR(30) NOT NULL DEFAULT 'THEORY',
+        session_date         DATE NOT NULL,
+        start_time           VARCHAR(10),
+        end_time             VARCHAR(10),
+        room_no              VARCHAR(40),
+        lecture_units        INTEGER NOT NULL DEFAULT 1,
+        topic_covered        TEXT,
+        is_extra_class       BOOLEAN DEFAULT FALSE,
+        status               VARCHAR(20) NOT NULL DEFAULT 'CONDUCTED'
+                             CHECK (status IN ('CONDUCTED','CANCELLED','LOCKED')),
+        created_at           TIMESTAMPTZ DEFAULT NOW(),
+        updated_at           TIMESTAMPTZ DEFAULT NOW()
+      );
+
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_att_sess_slot_date
+        ON attendance_sessions(timetable_slot_id, session_date)
+        WHERE timetable_slot_id IS NOT NULL;
+      CREATE INDEX IF NOT EXISTS idx_att_sess_div_date
+        ON attendance_sessions(academic_year, semester, division, session_date);
+      CREATE INDEX IF NOT EXISTS idx_att_sess_faculty
+        ON attendance_sessions(marked_by_faculty_id, session_date);
+
+      CREATE TABLE IF NOT EXISTS attendance_records (
+        id          SERIAL PRIMARY KEY,
+        session_id  INTEGER NOT NULL REFERENCES attendance_sessions(id) ON DELETE CASCADE,
+        student_id  INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+        status      VARCHAR(20) NOT NULL DEFAULT 'PRESENT'
+                    CHECK (status IN ('PRESENT','ABSENT','LATE','ON_DUTY','MEDICAL')),
+        remarks     TEXT,
+        updated_at  TIMESTAMPTZ DEFAULT NOW(),
+        UNIQUE(session_id, student_id)
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_att_rec_student ON attendance_records(student_id, status);
+
+      CREATE TABLE IF NOT EXISTS attendance_leave_requests (
+        id               SERIAL PRIMARY KEY,
+        student_id       INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+        division         VARCHAR(30) NOT NULL,
+        academic_year    VARCHAR(20) NOT NULL DEFAULT '2026-27',
+        semester         INTEGER NOT NULL,
+        leave_type       VARCHAR(20) NOT NULL CHECK (leave_type IN ('MEDICAL','ON_DUTY','EVENT')),
+        from_date        DATE NOT NULL,
+        to_date          DATE NOT NULL,
+        reason           TEXT NOT NULL,
+        proof_url        TEXT,
+        status           VARCHAR(20) NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING','APPROVED','REJECTED')),
+        reviewer_remarks TEXT,
+        reviewed_by      INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        reviewed_at      TIMESTAMPTZ,
+        created_at       TIMESTAMPTZ DEFAULT NOW()
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_att_leave_div_status ON attendance_leave_requests(division, status);
+
+      CREATE TABLE IF NOT EXISTS student_monthly_attendance (
+        id                  SERIAL PRIMARY KEY,
+        student_id          INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+        subject_id          INTEGER NOT NULL REFERENCES subjects(id) ON DELETE CASCADE,
+        month               VARCHAR(10) NOT NULL,
+        academic_year       VARCHAR(20) NOT NULL,
+        semester            INTEGER NOT NULL,
+        session_type        VARCHAR(20) NOT NULL DEFAULT 'ALL' CHECK (session_type IN ('ALL','THEORY','PRACTICAL')),
+        total_lectures      INTEGER NOT NULL DEFAULT 0,
+        attended_lectures   INTEGER NOT NULL DEFAULT 0,
+        od_medical_lectures INTEGER NOT NULL DEFAULT 0,
+        source              VARCHAR(20) NOT NULL DEFAULT 'DAILY_ROLLUP'
+                            CHECK (source IN ('DAILY_ROLLUP','EXCEL_IMPORT','MANUAL')),
+        uploaded_by         INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        updated_at          TIMESTAMPTZ DEFAULT NOW(),
+        UNIQUE(student_id, subject_id, month, academic_year, session_type)
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_monthly_att_lookup
+        ON student_monthly_attendance(academic_year, semester, month);
+
+      CREATE TABLE IF NOT EXISTS attendance_defaulter_audits (
+        id                         SERIAL PRIMARY KEY,
+        division                   VARCHAR(30) NOT NULL,
+        month                      VARCHAR(10) NOT NULL,
+        academic_year              VARCHAR(20) NOT NULL,
+        semester                   INTEGER NOT NULL DEFAULT 7,
+        student_id                 INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+        overall_percentage         NUMERIC(5,2) NOT NULL,
+        defaulter_tier             VARCHAR(20) NOT NULL CHECK (defaulter_tier IN ('CRITICAL','HIGH','BORDERLINE')),
+        subject_shortfalls         JSONB NOT NULL DEFAULT '[]'::jsonb,
+        ai_pattern_analysis        TEXT,
+        action_plan                JSONB NOT NULL DEFAULT '{}'::jsonb,
+        undertaking_status         VARCHAR(20) NOT NULL DEFAULT 'PENDING'
+                                   CHECK (undertaking_status IN ('PENDING','SIGNED','RECOVERED')),
+        undertaking_signed_at      TIMESTAMPTZ,
+        recovery_target_percentage NUMERIC(5,2) DEFAULT 75.0,
+        audit_status               VARCHAR(20) NOT NULL DEFAULT 'DRAFT'
+                                   CHECK (audit_status IN ('DRAFT','APPROVED','PUBLISHED')),
+        approved_by                INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        published_at               TIMESTAMPTZ,
+        created_at                 TIMESTAMPTZ DEFAULT NOW(),
+        updated_at                 TIMESTAMPTZ DEFAULT NOW(),
+        UNIQUE(division, month, academic_year, student_id)
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_defaulter_audit_div_month
+        ON attendance_defaulter_audits(division, month, academic_year);
+
+      CREATE TABLE IF NOT EXISTS attendance_settings (
+        id                       SERIAL PRIMARY KEY,
+        academic_year            VARCHAR(20) NOT NULL,
+        semester                 INTEGER NOT NULL,
+        min_threshold            NUMERIC(5,2) NOT NULL DEFAULT 75.0,
+        critical_threshold       NUMERIC(5,2) NOT NULL DEFAULT 50.0,
+        high_threshold           NUMERIC(5,2) NOT NULL DEFAULT 65.0,
+        edit_window_hours        INTEGER NOT NULL DEFAULT 48,
+        include_od_in_percentage BOOLEAN DEFAULT TRUE,
+        auto_sync_term_work      BOOLEAN DEFAULT FALSE,
+        updated_by               INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        updated_at               TIMESTAMPTZ DEFAULT NOW(),
+        UNIQUE(academic_year, semester)
+      );
+
+      INSERT INTO attendance_settings (academic_year, semester, min_threshold, critical_threshold, high_threshold, edit_window_hours, include_od_in_percentage, auto_sync_term_work)
+      VALUES ('2026-27', 7, 75.0, 50.0, 65.0, 48, TRUE, FALSE),
+             ('2026-27', 5, 75.0, 50.0, 65.0, 48, TRUE, FALSE),
+             ('2026-27', 3, 75.0, 50.0, 65.0, 48, TRUE, FALSE)
+      ON CONFLICT (academic_year, semester) DO NOTHING;
     `);
 
     await client.query('COMMIT');
+
+    // ─── ROW LEVEL SECURITY & SUPABASE PUBLIC API LOCKDOWN (outside main DDL tx) ─
+    const rlsTables = await client.query(
+      `SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND rowsecurity = FALSE ORDER BY tablename ASC`
+    );
+    for (const row of rlsTables.rows) {
+      const safeName = row.tablename.replace(/[^a-zA-Z0-9_]/g, '');
+      await client.query(`ALTER TABLE public."${safeName}" ENABLE ROW LEVEL SECURITY`);
+    }
+    await client.query(`
+      DO $$
+      BEGIN
+        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+          REVOKE ALL ON ALL TABLES IN SCHEMA public FROM anon;
+          REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM anon;
+        END IF;
+        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+          REVOKE ALL ON ALL TABLES IN SCHEMA public FROM authenticated;
+          REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM authenticated;
+        END IF;
+      END $$;
+    `);
     console.log('[Migration] All tables created successfully');
   } catch (err) {
     await client.query('ROLLBACK');

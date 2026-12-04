@@ -36,7 +36,8 @@ router.get('/whatsapp/students', verifyToken, requireRole('hod', 'faculty'), asy
 
     res.json({ success: true, students: recipients });
   } catch (err) {
-    res.status(500).json({ success: false, error: err.message });
+    console.error('[Notifications] Students fetch error:', err.message);
+    res.status(500).json({ success: false, error: 'Failed to load recipients' });
   }
 });
 
@@ -47,13 +48,17 @@ router.post('/whatsapp/init', verifyToken, requireRole('hod', 'faculty'), async 
     const result = await whatsappService.initWhatsApp({ printTerminalQr: true });
     res.json({ success: true, message: 'WhatsApp initialized', ...result });
   } catch (err) {
-    res.status(500).json({ success: false, error: err.message });
+    console.error('[Notifications] WhatsApp init error:', err.message);
+    res.status(500).json({ success: false, error: 'Failed to initialize WhatsApp' });
   }
 });
 
 // ─── POST /api/notifications/whatsapp/send-test ───────────────────────────────
-// Send a test WhatsApp message to one of the whitelisted recipients
+// Disabled in production
 router.post('/whatsapp/send-test', verifyToken, requireRole('hod', 'faculty'), async (req, res) => {
+  if (process.env.NODE_ENV === 'production') {
+    return res.status(403).json({ error: 'Test endpoint is disabled in production.' });
+  }
   const { enrollment_no, phone, message, title, author } = req.body;
   if (!enrollment_no && !phone) {
     return res.status(400).json({ error: 'enrollment_no or phone is required.' });

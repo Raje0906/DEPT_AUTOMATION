@@ -1,6 +1,7 @@
 const express = require('express');
 const pool = require('../db/pool');
 const jwt = require('jsonwebtoken');
+const { verifyToken } = require('../middleware/auth');
 
 const router = express.Router();
 
@@ -11,6 +12,10 @@ function isAuthorizedMagazineCreator(user) {
   const isMatchEmail = typeof user.email === 'string' && user.email.toLowerCase() === 'ssr@meswadiacoe.edu';
   const isMatchEmp = typeof user.employee_id === 'string' && user.employee_id.toUpperCase() === 'SSR';
   return isMatchId || isMatchEmail || isMatchEmp;
+}
+
+function canManageMagazines(user) {
+  return Boolean(user && (user.role === 'hod' || isAuthorizedMagazineCreator(user)));
 }
 
 // Helper: optional token check so student or unauthenticated previews still work seamlessly
@@ -70,7 +75,12 @@ router.get('/', optionalAuth, async (req, res) => {
     const params = [];
     const conditions = [];
 
-    if (status && status !== 'All') {
+    // Non-faculty / unauthenticated callers may only view Published magazines
+    const isStaff = req.user && (req.user.role === 'faculty' || req.user.role === 'hod');
+    if (!isStaff) {
+      params.push('Published');
+      conditions.push(`status = $${params.length}`);
+    } else if (status && status !== 'All') {
       params.push(status);
       conditions.push(`status = $${params.length}`);
     }
@@ -127,7 +137,13 @@ router.get('/:id', optionalAuth, async (req, res) => {
       return res.status(404).json({ error: 'Magazine not found' });
     }
 
-    res.json({ magazine: formatMagazine(result.rows[0]) });
+    const mag = result.rows[0];
+    const isStaff = req.user && (req.user.role === 'faculty' || req.user.role === 'hod');
+    if (mag.status !== 'Published' && !isStaff) {
+      return res.status(403).json({ error: 'Access denied' });
+    }
+
+    res.json({ magazine: formatMagazine(mag) });
   } catch (err) {
     console.error('[Magazines API] GET /:id error:', err);
     res.status(500).json({ error: 'Failed to fetch magazine details' });
@@ -135,24 +151,11 @@ router.get('/:id', optionalAuth, async (req, res) => {
 });
 
 // ─── POST /api/magazines ───────────────────────────────────────────────────────
-// Create a new magazine issue (Strictly restricted to Dr. (Mrs.) S. S. Raskar - SSR)
-router.post('/', async (req, res) => {
-  const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    return res.status(401).json({ error: 'Authentication required' });
-  }
-  const token = authHeader.split(' ')[1];
-  let decodedUser;
-  try {
-    decodedUser = jwt.verify(token, process.env.JWT_SECRET);
-    req.user = decodedUser;
-  } catch (err) {
-    return res.status(401).json({ error: 'Invalid or expired token' });
-  }
-
-  if (!isAuthorizedMagazineCreator(decodedUser)) {
+// Create a new magazine issue (Strictly restricted to Dr. (Mrs.) S. S. Raskar - SSR or HOD)
+router.post('/', verifyToken, async (req, res) => {
+  if (!canManageMagazines(req.user)) {
     return res.status(403).json({
-      error: 'Access denied: Only Dr. (Mrs.) S. S. Raskar (SSR) is authorized to create magazines.'
+      error: 'Access denied: Only authorized Magazine Coordinator or HOD can create magazines.'
     });
   }
 
@@ -195,14 +198,17 @@ router.post('/', async (req, res) => {
 
     res.status(201).json({ magazine: formatMagazine(result.rows[0]) });
   } catch (err) {
-    console.error('[Magazines API] POST / error:', err);
-    res.status(500).json({ error: 'Failed to create magazine', details: err.message });
+    console.error('[Magazines API] POST / error:', err.message);
+    res.status(500).json({ error: 'Failed to create magazine' });
   }
 });
 
 // ─── PUT /api/magazines/:id ────────────────────────────────────────────────────
 // Update magazine metadata and/or full section data
-router.put('/:id', optionalAuth, async (req, res) => {
+router.put('/:id', verifyToken, async (req, res) => {
+  if (!canManageMagazines(req.user)) {
+    return res.status(403).json({ error: 'Access denied' });
+  }
   try {
     const { id } = req.params;
     const body = req.body || {};
@@ -272,7 +278,10 @@ router.put('/:id', optionalAuth, async (req, res) => {
 
 // ─── PUT /api/magazines/:id/sections/:sectionId ────────────────────────────────
 // Update a single section's content efficiently
-router.put('/:id/sections/:sectionId', optionalAuth, async (req, res) => {
+router.put('/:id/sections/:sectionId', verifyToken, async (req, res) => {
+  if (!canManageMagazines(req.user)) {
+    return res.status(403).json({ error: 'Access denied' });
+  }
   try {
     const { id, sectionId } = req.params;
     const sectionPayload = req.body;
@@ -310,13 +319,19 @@ router.put('/:id/sections/:sectionId', optionalAuth, async (req, res) => {
 
 // ─── PATCH /api/magazines/:id/status ───────────────────────────────────────────
 // Update magazine status (Draft, Under Review, Approved, Published, Archived)
-router.patch('/:id/status', optionalAuth, async (req, res) => {
+router.patch('/:id/status', verifyToken, async (req, res) => {
+  if (!canManageMagazines(req.user)) {
+    return res.status(403).json({ error: 'Access denied' });
+  }
   try {
     const { id } = req.params;
-    const { status, reviewComment } = req.body;
-
-    if (!status) {
-      return res.status(400).json({ error: 'Status is required' });
+    const { status, reviewComment } = req.body || {};
+    const VALID_STATUSES = ['Draft', 'Under Review', 'Approved', 'Published', 'Archived'];
+    if (!status || !VALID_STATUSES.includes(status)) {
+      return res.status(400).json({ error: 'Invalid magazine status' });
+    }
+    if (['Approved', 'Published'].includes(status) && req.user.role !== 'hod') {
+      return res.status(403).json({ error: 'Only HOD can approve or publish magazines' });
     }
 
     let publishedDateClause = '';
@@ -347,7 +362,13 @@ router.patch('/:id/status', optionalAuth, async (req, res) => {
       return res.status(404).json({ error: 'Magazine not found' });
     }
 
-    res.json({ magazine: formatMagazine(result.rows[0]) });
+    const mag = result.rows[0];
+    const isStaff = req.user && (req.user.role === 'faculty' || req.user.role === 'hod');
+    if (mag.status !== 'Published' && !isStaff) {
+      return res.status(403).json({ error: 'Access denied' });
+    }
+
+    res.json({ magazine: formatMagazine(mag) });
   } catch (err) {
     console.error('[Magazines API] PATCH /:id/status error:', err);
     res.status(500).json({ error: 'Failed to update magazine status' });
@@ -356,7 +377,10 @@ router.patch('/:id/status', optionalAuth, async (req, res) => {
 
 // ─── DELETE /api/magazines/:id ─────────────────────────────────────────────────
 // Delete a magazine issue
-router.delete('/:id', optionalAuth, async (req, res) => {
+router.delete('/:id', verifyToken, async (req, res) => {
+  if (!canManageMagazines(req.user)) {
+    return res.status(403).json({ error: 'Access denied' });
+  }
   try {
     const { id } = req.params;
     const result = await pool.query('DELETE FROM magazines WHERE id = $1 RETURNING id', [id]);

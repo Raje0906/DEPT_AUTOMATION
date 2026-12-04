@@ -109,6 +109,7 @@ const roleNav = {
         { to: '/student/project',     label: 'BE Project',            icon: Icons.project },
         { to: '/student/seminar',     label: 'TE Seminar Registration', icon: Icons.seminar },
         { to: '/student/feedback',    label: 'TE Mid-Sem Feedback',   icon: Icons.results },
+        { to: '/student/attendance',  label: 'My Attendance',         icon: Icons.approval },
       ],
     },
     {
@@ -124,6 +125,7 @@ const roleNav = {
       group: 'Academics & Exams',
       items: [
         { to: '/faculty',             label: 'Dashboard',             icon: Icons.dashboard },
+        { to: '/faculty/attendance',  label: 'Classroom Attendance',  icon: Icons.approval },
         { to: '/faculty/subjects',    label: 'Result Generation',     icon: Icons.resultGen },
         { to: '/faculty/remedial',    label: 'Remedial Classes & Action Plan', icon: Icons.results },
         { to: '/faculty/marksheet/insem-cce', label: 'In-Sem (CCE) Marksheet', icon: Icons.resultGen },
@@ -179,6 +181,8 @@ const roleNav = {
     {
       group: 'Department Administration',
       items: [
+        { to: '/hod/attendance',      label: 'Attendance & Compliance', icon: Icons.approval },
+        { to: '/hod/timetable',       label: 'TE Timetable & Batches',  icon: Icons.results },
         { to: '/hod/magazine-approvals', label: 'Newsletter Approvals', icon: Icons.magazines },
         { to: '/hod/feedback',        label: 'TE Feedback Reports',     icon: Icons.results },
         { to: '/faculty/class-namelist', label: 'Namelist Segregator',   icon: Icons.results },
@@ -199,7 +203,11 @@ const PAGE_TITLES = {
   '/student/clubs': 'Student Technical Clubs',
   '/student/magazine': 'Department Newsletter',
   '/student/feedback': 'TE Mid-Sem Feedback Form',
+  '/student/attendance': 'My Daily & Monthly Attendance',
   '/faculty': 'Faculty Portal & Overview',
+  '/faculty/attendance': 'Classroom Attendance (PWA)',
+  '/faculty/attendance/defaulters': 'Class Teacher Defaulter Desk',
+  '/faculty/timetable': 'TE Timetable & Lab Batches',
   '/faculty/subjects': 'Result Generation & Evaluation',
   '/faculty/remedial': 'Remedial Classes & Action Plan',
   '/faculty/marksheet/insem-cce': 'In-Sem (CCE) Marksheet & Analysis',
@@ -232,6 +240,8 @@ const PAGE_TITLES = {
   '/hod/publish': 'Publish Academic Results',
   '/hod/rollover': 'Academic Term Rollover',
   '/hod/analytics': 'Department Analytics',
+  '/hod/attendance': 'HOD Attendance & Compliance',
+  '/hod/timetable': 'TE Timetable & Lab Batches',
   '/hod/audit': 'System Audit Log & Trail',
   '/alumni/feedback': 'Alumni Graduate Feedback',
   '/alumni/distinguished': 'Distinguished Alumni Directory',
@@ -336,6 +346,8 @@ export default function Layout({ children }) {
       {
         group: 'Class Teacher Desk',
         items: [
+          { to: '/faculty/attendance/defaulters', label: 'Class Defaulters & Audit', icon: Icons.approval },
+          { to: '/faculty/timetable', label: 'TE Timetable & Batches', icon: Icons.results },
           { to: '/faculty/class-namelist', label: 'University Namelist Segregator', icon: Icons.results }
         ]
       }

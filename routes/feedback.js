@@ -624,7 +624,7 @@ router.post('/student/submit/:id', verifyToken, async (req, res) => {
     }
   } catch (err) {
     console.error('[Feedback] Submission error:', err);
-    res.status(500).json({ error: err.message || 'Failed to submit feedback responses' });
+    res.status(500).json({ error: 'Failed to submit feedback responses' });
   }
 });
 

@@ -1,5 +1,6 @@
 const express = require('express');
 const bcrypt = require('bcryptjs');
+const crypto = require('crypto');
 const pool = require('../db/pool');
 const multer = require('multer');
 const csv = require('csv-parser');
@@ -9,10 +10,15 @@ const path = require('path');
 const os = require('os');
 const { spawn } = require('child_process');
 const { verifyToken, requireRole } = require('../middleware/auth');
+const { spreadsheetFileFilter, pdfFileFilter } = require('../middleware/validate');
 const { calculateGrade, computeSubjectRollup, computeMarks } = require('../services/gradeCalculator');
 
 const router = express.Router();
-const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } });
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024 },
+  fileFilter: spreadsheetFileFilter,
+});
 
 const namelistUploadDir = path.join(os.tmpdir(), 'namelist_uploads');
 if (!fs.existsSync(namelistUploadDir)) {
@@ -20,10 +26,11 @@ if (!fs.existsSync(namelistUploadDir)) {
 }
 const namelistDiskUpload = multer({
   dest: namelistUploadDir,
-  limits: { fileSize: 30 * 1024 * 1024 }
+  limits: { fileSize: 30 * 1024 * 1024 },
+  fileFilter: pdfFileFilter,
 });
 
-// Allow any authenticated user (student, faculty, hod) to get full faculty list
+// Allow any authenticated user (student, faculty, hod) to get faculty directory
 router.get('/all', verifyToken, async (req, res) => {
   try {
     const { department, search, limit, offset } = req.query;
@@ -107,7 +114,9 @@ router.post('/', verifyToken, requireRole('hod'), async (req, res) => {
 
     await client.query('BEGIN');
 
-    const rawPassword = password || 'faculty@123';
+    const rawPassword = password && String(password).trim().length >= 8
+      ? String(password).trim()
+      : crypto.randomBytes(12).toString('base64url');
     const passwordHash = bcrypt.hashSync(rawPassword, 10);
 
     const userRes = await client.query(
@@ -144,7 +153,7 @@ router.post('/', verifyToken, requireRole('hod'), async (req, res) => {
   } catch (err) {
     await client.query('ROLLBACK');
     console.error('[Faculty] Create faculty error:', err.message);
-    res.status(500).json({ error: 'Failed to create faculty member: ' + err.message });
+    res.status(500).json({ error: 'Failed to create faculty member' });
   } finally {
     client.release();
   }
@@ -200,7 +209,7 @@ router.put('/:id', verifyToken, requireRole('hod'), async (req, res) => {
 
     await client.query('BEGIN');
 
-    if (password && password.trim().length >= 6) {
+    if (password && password.trim().length >= 8) {
       const pwHash = bcrypt.hashSync(password.trim(), 10);
       await client.query(
         `UPDATE users SET name = $1, email = $2, department = $3, password_hash = $4 WHERE id = $5`,
@@ -251,7 +260,7 @@ router.put('/:id', verifyToken, requireRole('hod'), async (req, res) => {
   } catch (err) {
     await client.query('ROLLBACK');
     console.error('[Faculty] Update error:', err.message);
-    res.status(500).json({ error: 'Failed to update faculty member: ' + err.message });
+    res.status(500).json({ error: 'Failed to update faculty member' });
   } finally {
     client.release();
   }
@@ -298,7 +307,7 @@ router.delete('/:id', verifyToken, requireRole('hod'), async (req, res) => {
   } catch (err) {
     await client.query('ROLLBACK');
     console.error('[Faculty] Delete error:', err.message);
-    res.status(500).json({ error: 'Failed to delete faculty member: ' + err.message });
+    res.status(500).json({ error: 'Failed to delete faculty member' });
   } finally {
     client.release();
   }
@@ -1094,6 +1103,26 @@ router.get('/reports/:subjectId', verifyToken, async (req, res) => {
     const { subjectId } = req.params;
     const { semester = 5, academicYear = '2026-27', division = 'TE Comp 1' } = req.query;
 
+    if (req.user.role !== 'hod') {
+      const faculty = await getFaculty(req.user.id);
+      if (!faculty) return res.status(403).json({ error: 'Access denied' });
+      const normDiv = division.trim();
+      const allowedDivs = [normDiv, normDiv.replace(' Comp ', ' '), normDiv.includes(' Comp ') ? normDiv : normDiv.replace(' ', ' Comp ')];
+      const [assignCheck, ctCheck] = await Promise.all([
+        pool.query(
+          `SELECT 1 FROM faculty_subject_map WHERE faculty_id = $1 AND subject_id = $2 AND division = ANY($3)`,
+          [faculty.id, subjectId, allowedDivs]
+        ),
+        pool.query(
+          `SELECT 1 FROM class_teachers WHERE faculty_id = $1 AND class_name = ANY($2)`,
+          [faculty.id, allowedDivs]
+        ),
+      ]);
+      if (assignCheck.rows.length === 0 && ctCheck.rows.length === 0) {
+        return res.status(403).json({ error: 'Access denied: not assigned to this subject or division.' });
+      }
+    }
+
     const subRes = await pool.query('SELECT * FROM subjects WHERE id = $1', [subjectId]);
     if (subRes.rows.length === 0) return res.status(404).json({ error: 'Subject not found' });
     const subject = subRes.rows[0];
@@ -1695,6 +1724,12 @@ router.get('/remedial/plans/:planId', async (req, res) => {
     }
 
     const plan = planRes.rows[0];
+    if (req.user.role !== 'hod') {
+      const faculty = await getFaculty(req.user.id);
+      if (!faculty || Number(plan.faculty_id) !== Number(faculty.id)) {
+        return res.status(403).json({ error: 'Access denied: you do not own this remedial plan.' });
+      }
+    }
 
     const recordsRes = await pool.query(
       `SELECT rsr.*, s.roll_no, s.enrollment_no, u.name AS student_name, u.email AS student_email
@@ -1735,6 +1770,15 @@ router.put('/remedial/plans/:planId', async (req, res) => {
   try {
     const { planId } = req.params;
     const { title, weakTopics, actionPlan, scheduleDetails, status, benchmarkMarks } = req.body;
+
+    if (req.user.role !== 'hod') {
+      const faculty = await getFaculty(req.user.id);
+      const ownerRes = await pool.query(`SELECT faculty_id FROM remedial_action_plans WHERE id = $1`, [planId]);
+      if (ownerRes.rows.length === 0) return res.status(404).json({ error: 'Plan not found' });
+      if (!faculty || Number(ownerRes.rows[0].faculty_id) !== Number(faculty.id)) {
+        return res.status(403).json({ error: 'Access denied: you do not own this remedial plan.' });
+      }
+    }
 
     const updateRes = await pool.query(
       `UPDATE remedial_action_plans
@@ -1778,8 +1822,14 @@ router.put('/remedial/plans/:planId/students', async (req, res) => {
       return res.status(400).json({ error: 'studentUpdates must be an array' });
     }
 
-    const planRes = await client.query(`SELECT benchmark_marks FROM remedial_action_plans WHERE id = $1`, [planId]);
+    const planRes = await client.query(`SELECT faculty_id, benchmark_marks FROM remedial_action_plans WHERE id = $1`, [planId]);
     if (planRes.rows.length === 0) return res.status(404).json({ error: 'Plan not found' });
+    if (req.user.role !== 'hod') {
+      const faculty = await getFaculty(req.user.id);
+      if (!faculty || Number(planRes.rows[0].faculty_id) !== Number(faculty.id)) {
+        return res.status(403).json({ error: 'Access denied: you do not own this remedial plan.' });
+      }
+    }
     const benchmark = Number(planRes.rows[0].benchmark_marks);
 
     await client.query('BEGIN');
@@ -1814,7 +1864,7 @@ router.put('/remedial/plans/:planId/students', async (req, res) => {
   } catch (err) {
     await client.query('ROLLBACK');
     console.error('[Faculty] Bulk update remedial students error:', err.message);
-    res.status(500).json({ error: 'Failed to update records: ' + err.message });
+    res.status(500).json({ error: 'Failed to update remedial records' });
   } finally {
     client.release();
   }
@@ -1984,7 +2034,7 @@ router.post(
     } catch (err) {
       cleanup();
       console.error('[Faculty] Namelist segregate error:', err.message);
-      res.status(500).json({ error: 'Server error during namelist segregation: ' + err.message });
+      res.status(500).json({ error: 'Server error during namelist segregation' });
     }
   }
 );
