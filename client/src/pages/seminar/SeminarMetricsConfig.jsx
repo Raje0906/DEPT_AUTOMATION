@@ -4,42 +4,6 @@ import api from '../../api/axios';
 import { useAuth } from '../../contexts/AuthContext';
 import toast from 'react-hot-toast';
 
-// Default presets for fast configuration
-const RUBRIC_PRESETS = [
-  {
-    name: 'SPPU / NBA Standard 25M Rubric',
-    description: '5 balanced criteria (5 marks each = 25 total), aligned with SPPU seminar assessment guidelines',
-    metrics: [
-      { name: 'Literature Survey', max_marks: 5 },
-      { name: 'Report Writing', max_marks: 5 },
-      { name: 'Topic Understanding', max_marks: 5 },
-      { name: 'Attendance & Active Participation', max_marks: 5 },
-      { name: 'Presentation Skill', max_marks: 5 },
-    ],
-  },
-  {
-    name: 'Comprehensive 50-Mark Rubric',
-    description: 'Detailed rubric for in-depth evaluations (5 criteria, 10 marks each = 50 total)',
-    metrics: [
-      { name: 'Problem Formulation & Literature Review', max_marks: 10 },
-      { name: 'Methodology & Technical Depth', max_marks: 10 },
-      { name: 'Report Quality & Plagiarism Compliance', max_marks: 10 },
-      { name: 'Presentation Delivery & Defense', max_marks: 10 },
-      { name: 'Continuous Engagement & Viva Voce', max_marks: 10 },
-    ],
-  },
-  {
-    name: 'Presentation & Defense Focused (25M)',
-    description: 'Emphasizes technical presentation defense (10 marks) and literature/report (5 marks each)',
-    metrics: [
-      { name: 'Topic Relevance & Literature Review', max_marks: 5 },
-      { name: 'Technical Presentation Delivery', max_marks: 5 },
-      { name: 'Q&A Viva Voce & Subject Defense', max_marks: 10 },
-      { name: 'Report Documentation & Formatting', max_marks: 5 },
-    ],
-  },
-];
-
 export default function SeminarMetricsConfig() {
   const { user } = useAuth();
   const navigate = useNavigate();
@@ -193,16 +157,6 @@ export default function SeminarMetricsConfig() {
       updated[index] = temp;
       return updated;
     });
-  };
-
-  const applyPreset = (preset) => {
-    setMetrics(preset.metrics.map((m, idx) => ({
-      id: Date.now() + idx,
-      name: m.name,
-      max_marks: m.max_marks,
-      display_order: idx + 1,
-    })));
-    toast.success(`Applied "${preset.name}"`);
   };
 
   const handleResetToSaved = () => {
@@ -410,7 +364,7 @@ export default function SeminarMetricsConfig() {
         </div>
       </div>
 
-      {/* Main Grid: Metrics Editor & Presets */}
+      {/* Main Grid: Metrics Editor & Guidelines */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Left Column: Interactive Criteria Editor (2 cols) */}
         <div className="lg:col-span-2 space-y-4">
@@ -463,7 +417,7 @@ export default function SeminarMetricsConfig() {
               </div>
             ) : metrics.length === 0 ? (
               <div className="p-8 text-center text-xs text-slate-500">
-                No metrics found. Click "Add Criterion" or apply a standard preset to create the rubric.
+                No metrics found. Click "Add Criterion" to create the rubric.
               </div>
             ) : (
               <div className="divide-y divide-slate-100">
@@ -607,59 +561,8 @@ export default function SeminarMetricsConfig() {
           </div>
         </div>
 
-        {/* Right Column: Standard Presets & Guidelines (1 col) */}
+        {/* Right Column: Guidelines (1 col) */}
         <div className="space-y-4">
-          {/* Presets Card */}
-          <div className="bg-white border border-[var(--rule)] rounded-xl p-5 shadow-2xs space-y-3.5">
-            <div className="flex items-center justify-between">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
-                <svg className="w-4 h-4 text-amber-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
-                </svg>
-                Standard Rubric Presets
-              </h3>
-            </div>
-            <p className="text-xs text-slate-500">
-              Apply institutional default templates with a single click. You can further adjust criteria and marks before saving.
-            </p>
-
-            <div className="space-y-2.5 pt-1">
-              {RUBRIC_PRESETS.map((p, idx) => (
-                <div
-                  key={idx}
-                  className="p-3 bg-slate-50 hover:bg-blue-50/50 border border-slate-200 hover:border-blue-200 rounded-lg transition-colors text-left flex flex-col justify-between"
-                >
-                  <div>
-                    <div className="text-xs font-bold text-slate-800">{p.name}</div>
-                    <div className="text-[11px] text-slate-500 mt-0.5 leading-snug">{p.description}</div>
-                    <div className="mt-2 flex flex-wrap gap-1">
-                      {p.metrics.map((m, mIdx) => (
-                        <span
-                          key={mIdx}
-                          className="inline-block text-[10px] font-medium px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-700"
-                        >
-                          {m.name} ({m.max_marks})
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-
-                  {isAuthorized && (
-                    <div className="mt-3 pt-2 border-t border-slate-200/60 flex justify-end">
-                      <button
-                        type="button"
-                        onClick={() => applyPreset(p)}
-                        className="text-xs font-semibold text-[var(--navy)] hover:text-blue-800 flex items-center gap-1 hover:underline"
-                      >
-                        Apply Preset →
-                      </button>
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
-          </div>
-
           {/* Academic Governance Guidelines Card */}
           <div className="bg-white border border-[var(--rule)] rounded-xl p-5 shadow-2xs space-y-2.5 text-xs text-slate-600">
             <h4 className="font-bold text-slate-800 flex items-center gap-1.5">

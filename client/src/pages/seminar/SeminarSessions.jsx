@@ -254,16 +254,16 @@ export default function SeminarSessions() {
           {sessions.map(s => (
             <div
               key={s.id}
-              className="bg-white border border-[var(--rule)] rounded-xl p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-2xs hover:shadow-xs transition-shadow"
+              className="bg-white border border-[var(--rule)] rounded-xl p-4 sm:p-5 flex flex-col gap-4 shadow-2xs hover:shadow-xs transition-shadow"
             >
               {/* Session Profile */}
-              <div className="flex items-start sm:items-center gap-3.5">
+              <div className="flex items-start sm:items-center gap-3.5 min-w-0">
                 <div className="w-11 h-11 rounded-lg bg-slate-50 border border-slate-200/80 flex items-center justify-center shrink-0 text-[var(--navy)]">
                   <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
                     <path strokeLinecap="round" strokeLinejoin="round" d="M18 18.72a9.094 9.094 0 003.741-.479 3 3 0 00-4.682-2.72m.94 3.198l.001.031c0 .225-.012.447-.037.666A11.944 11.944 0 0112 21c-2.17 0-4.207-.576-5.963-1.584A6.062 6.062 0 016 18.719m12 0a5.971 5.971 0 00-.941-3.197m0 0A5.995 5.995 0 0012 12.75a5.995 5.995 0 00-5.058 2.772m0 0a3 3 0 00-4.681 2.72 8.986 8.986 0 003.74.477m.94-3.197a5.971 5.971 0 00-.94 3.197M15 6.75a3 3 0 11-6 0 3 3 0 016 0zm6 3a2.25 2.25 0 11-4.5 0 2.25 2.25 0 014.5 0zm-13.5 0a2.25 2.25 0 11-4.5 0 2.25 2.25 0 014.5 0z" />
                   </svg>
                 </div>
-                <div className="space-y-1">
+                <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex flex-wrap items-center gap-2.5">
                     <span className="font-bold text-slate-900 text-sm tracking-tight">{s.name}</span>
                     <StatusBadge session={s} />
@@ -287,7 +287,7 @@ export default function SeminarSessions() {
               </div>
 
               {/* Action Buttons */}
-              <div className="flex items-center gap-2 shrink-0 pt-3 md:pt-0 border-t md:border-t-0 border-[var(--rule)]">
+              <div className="flex flex-wrap items-center gap-2 pt-3.5 border-t border-[var(--rule)]">
                 {s.status === 'PUBLISHED' && (
                   <>
                     <button
