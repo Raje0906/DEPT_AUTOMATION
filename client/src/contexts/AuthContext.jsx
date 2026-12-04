@@ -82,7 +82,7 @@ export function AuthProvider({ children }) {
 
   const loginDemo = async (role = 'student') => {
     const credsMap = {
-      hod: { id: 'nfs', pw: 'faculty@123' },
+      hod: { id: 'nfs', pw: 'hod@123' },
       faculty: { id: 'skw', pw: 'faculty@123' },
       coordinator: { id: 'ssr', pw: 'faculty@123' },
       student: { id: 'F23112050', pw: 'student@123' },

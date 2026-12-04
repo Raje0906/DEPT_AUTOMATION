@@ -6,6 +6,16 @@ import toast from 'react-hot-toast';
 import crestLogo from '../../assets/images/college-logo.jpg';
 import campusPhoto from '../../assets/images/mes-wadia-campus.jpg';
 
+function getLoginErrorMessage(err) {
+  if (err.response?.data?.error) {
+    return err.response.data.error;
+  }
+  if (err.response) {
+    return `Backend error (HTTP ${err.response.status}) from ${api.defaults.baseURL}. Check VITE_API_URL and backend health.`;
+  }
+  return `Cannot reach API server (${api.defaults.baseURL}). Verify VITE_API_URL on Vercel, CORS (CLIENT_URL), or backend status.`;
+}
+
 export default function Login() {
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword]     = useState('');
@@ -30,8 +40,7 @@ export default function Login() {
       };
       navigate(routes[user?.role] || '/student', { replace: true });
     } catch (err) {
-      const msg = err.response?.data?.error || 'Login failed. Please check your credentials.';
-      toast.error(msg);
+      toast.error(getLoginErrorMessage(err));
     } finally {
       setLoading(false);
     }
@@ -49,7 +58,7 @@ export default function Login() {
       };
       navigate(routes[role] || routes[user?.role] || '/student', { replace: true });
     } catch (err) {
-      toast.error(err.response?.data?.error || 'Unable to sign in as demo user');
+      toast.error(getLoginErrorMessage(err));
     } finally {
       setLoading(false);
     }
@@ -249,7 +258,7 @@ export default function Login() {
                         <span className="text-xs font-semibold text-ink flex items-center gap-1.5">
                           Dr. N. F. Shaikh <span className="text-[10px] bg-purple-100 text-purple-800 font-bold px-1.5 py-0.2 rounded">HOD</span>
                         </span>
-                        <span className="text-[11px] font-mono text-draft group-hover:text-navy">nfs / hod · pw: faculty@123</span>
+                        <span className="text-[11px] font-mono text-draft group-hover:text-navy">nfs / hod · pw: hod@123</span>
                       </div>
                       <span className="text-[11px] text-navy font-semibold uppercase group-hover:translate-x-0.5 transition-transform">Sign in →</span>
                     </button>
