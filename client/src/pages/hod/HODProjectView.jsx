@@ -1,8 +1,10 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { useNavigate } from 'react-router-dom';
 import api from '../../api/axios';
 import toast from 'react-hot-toast';
 
 export default function HODProjectView() {
+  const navigate = useNavigate();
   const [loading, setLoading] = useState(true);
   const [academicYear, setAcademicYear] = useState('2026-27');
   const [groups, setGroups] = useState([]);
@@ -484,6 +486,19 @@ export default function HODProjectView() {
 
         {/* Global Controls & Exports */}
         <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            id="btn-hod-be-schedule-presentation"
+            onClick={() => navigate('/hod/projects/schedule', { state: { academicYear } })}
+            className="px-3.5 py-2 bg-white hover:bg-slate-50 text-navy border border-slate-300 rounded-md text-xs font-semibold shadow-2xs transition-colors flex items-center gap-2"
+            title="Manage and export BE Project presentation schedules"
+          >
+            <svg className="w-4 h-4 text-navy shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 012.25-2.25h13.5A2.25 2.25 0 0121 7.5v11.25m-18 0A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75m-18 0v-7.5A2.25 2.25 0 015.25 9h13.5A2.25 2.25 0 0121 11.25v7.5" />
+            </svg>
+            <span>Schedule Presentation</span>
+          </button>
+
           <button
             type="button"
             onClick={handleExportFormResponses}

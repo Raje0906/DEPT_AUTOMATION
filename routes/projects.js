@@ -1599,6 +1599,7 @@ router.post('/hod/governance/batch-apply', verifyToken, requireProjectCoordinato
     }
 
     // 2. Process Group Guide Assignments
+    const pendingAudits = [];
     for (const item of group_guides) {
       const grpId = Number(item.group_id);
       if (!grpId) continue;
@@ -1621,17 +1622,13 @@ router.post('/hod/governance/batch-apply', verifyToken, requireProjectCoordinato
         );
         const groupCode = updateRes.rows[0]?.group_code || `Group #${grpId}`;
 
-        await client.query(
-          `INSERT INTO audit_logs (entity_type, entity_id, user_id, action, details)
-           VALUES ($1, $2, $3, $4, $5)`,
-          [
-            'project_groups',
-            grpId,
-            req.user?.id || null,
-            'PROJECT_GUIDE_ASSIGNED',
-            `Guide ${guideName} assigned directly to group ${groupCode} by ${req.user?.name || 'Coordinator'} (batch apply)`
-          ]
-        ).catch(() => {});
+        pendingAudits.push([
+          'project_groups',
+          grpId,
+          req.user?.id || null,
+          'PROJECT_GUIDE_ASSIGNED',
+          `Guide ${guideName} assigned directly to group ${groupCode} by ${req.user?.name || 'Coordinator'} (batch apply)`
+        ]);
       } else {
         const updateRes = await client.query(
           `UPDATE project_groups
@@ -1643,17 +1640,13 @@ router.post('/hod/governance/batch-apply', verifyToken, requireProjectCoordinato
         );
         const groupCode = updateRes.rows[0]?.group_code || `Group #${grpId}`;
 
-        await client.query(
-          `INSERT INTO audit_logs (entity_type, entity_id, user_id, action, details)
-           VALUES ($1, $2, $3, $4, $5)`,
-          [
-            'project_groups',
-            grpId,
-            req.user?.id || null,
-            'PROJECT_GUIDE_UNASSIGNED',
-            `Guide unassigned from group ${groupCode} by ${req.user?.name || 'Coordinator'} (batch apply)`
-          ]
-        ).catch(() => {});
+        pendingAudits.push([
+          'project_groups',
+          grpId,
+          req.user?.id || null,
+          'PROJECT_GUIDE_UNASSIGNED',
+          `Guide unassigned from group ${groupCode} by ${req.user?.name || 'Coordinator'} (batch apply)`
+        ]);
       }
     }
 
@@ -1661,16 +1654,18 @@ router.post('/hod/governance/batch-apply', verifyToken, requireProjectCoordinato
     for (const item of panel_assignments) {
       const stageId = Number(item.stage_id);
       const grpId = Number(item.group_id);
-      const panelMemberIds = Array.isArray(item.panel_member_ids) ? item.panel_member_ids.map(Number) : [];
+      const panelMemberIds = Array.isArray(item.panel_member_ids)
+        ? item.panel_member_ids.map(Number).filter((id) => Number.isInteger(id) && id > 0)
+        : [];
       if (!stageId || !grpId) continue;
 
-      // Delete existing panel assignments for this stage & group (keeping submitted evaluations intact)
+      // Delete removed panel assignments for this stage & group while preserving retained mentors
       await client.query(
         `DELETE FROM project_panel_assignments
          WHERE stage_id = $1 AND group_id = $2
            AND panel_member_id != (SELECT COALESCE(guide_id, -1) FROM project_groups WHERE id = $2)
-           AND id NOT IN (SELECT panel_assignment_id FROM project_evaluations WHERE status IN ('SUBMITTED','LOCKED'))`,
-        [stageId, grpId]
+           AND NOT (panel_member_id = ANY($3::int[]))`,
+        [stageId, grpId, panelMemberIds]
       );
 
       // Insert new panel assignments
@@ -1687,6 +1682,15 @@ router.post('/hod/governance/batch-apply', verifyToken, requireProjectCoordinato
     }
 
     await client.query('COMMIT');
+
+    // Best-effort audit logging outside transaction so missing/dropped audit table never aborts DB commit
+    for (const auditParams of pendingAudits) {
+      pool.query(
+        `INSERT INTO audit_logs (entity_type, entity_id, user_id, action, details)
+         VALUES ($1, $2, $3, $4, $5)`,
+        auditParams
+      ).catch(() => {});
+    }
 
     const totalApplied = guide_designations.length + group_guides.length + panel_assignments.length;
     res.json({
@@ -2690,8 +2694,8 @@ router.post('/hod/panel-assignments', verifyToken, requireProjectCoordinatorOrHO
         `DELETE FROM project_panel_assignments
          WHERE stage_id = $1 AND group_id = $2
            AND panel_member_id != (SELECT COALESCE(guide_id, -1) FROM project_groups WHERE id = $2)
-           AND id NOT IN (SELECT panel_assignment_id FROM project_evaluations WHERE status IN ('SUBMITTED','LOCKED'))`,
-        [stage_id, group_id]
+           AND NOT (panel_member_id = ANY($3::int[]))`,
+        [stage_id, group_id, cleanPanelMemberIds]
       );
 
       for (const facId of cleanPanelMemberIds) {
@@ -2841,11 +2845,12 @@ router.get('/hod/panel-matrix', verifyToken, requireProjectCoordinatorOrHOD, asy
     let panelMap = {};
     if (stageId) {
       const panelRes = await pool.query(
-        `SELECT pa.group_id, pa.panel_member_id, u.name as panelist_name, f.designation
+        `SELECT pa.group_id, pa.panel_member_id, u.name as panelist_name, f.designation, pe.status as eval_status
          FROM project_panel_assignments pa
          JOIN faculty f ON pa.panel_member_id = f.id
          JOIN users u ON f.user_id = u.id
          JOIN project_groups g ON pa.group_id = g.id
+         LEFT JOIN project_evaluations pe ON pe.panel_assignment_id = pa.id
          WHERE pa.stage_id = $1
            AND pa.panel_member_id != COALESCE(g.guide_id, -1)`,
         [stageId]
@@ -2857,6 +2862,7 @@ router.get('/hod/panel-matrix', verifyToken, requireProjectCoordinatorOrHOD, asy
           faculty_id: row.panel_member_id,
           name: row.panelist_name,
           designation: row.designation,
+          eval_status: row.eval_status || null,
         });
       }
     }
@@ -3689,6 +3695,406 @@ router.get('/export/score-excel', verifyToken, requireProjectCoordinatorOrHOD, a
   } catch (err) {
     console.error('[Export Score Excel Error]', err);
     res.status(500).json({ error: 'Failed to export score report Excel' });
+  }
+});
+
+// ============================================================================
+// BE PROJECT PRESENTATION SCHEDULES (Optimized Batch Endpoints)
+// ============================================================================
+
+function formatPgDateOnly(val) {
+  if (!val) return '';
+  if (val instanceof Date) {
+    const y = val.getFullYear();
+    const m = String(val.getMonth() + 1).padStart(2, '0');
+    const d = String(val.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+  return String(val).slice(0, 10);
+}
+
+function extractGroupNumber(groupCode) {
+  if (!groupCode) return null;
+  const match = String(groupCode).match(/(\d+)$/);
+  return match ? parseInt(match[1], 10) : null;
+}
+
+function compareGroupCodes(a, b) {
+  const numA = extractGroupNumber(a);
+  const numB = extractGroupNumber(b);
+  if (numA !== null && numB !== null && numA !== numB) {
+    return numA - numB;
+  }
+  return String(a || '').localeCompare(String(b || ''));
+}
+
+function detectScheduleClashes(rows) {
+  const warnings = [];
+  const roomSlots = new Map();
+  const examinerSlots = new Map();
+
+  for (const row of rows) {
+    if (!row.date || !row.time_text) continue;
+    const normDate = row.date.trim();
+    const normTime = row.time_text.trim().toLowerCase();
+
+    if (row.room_no) {
+      const roomKey = `${row.room_no.trim().toLowerCase()}__${normDate}__${normTime}`;
+      if (roomSlots.has(roomKey)) {
+        warnings.push({
+          type: 'room',
+          room_no: row.room_no,
+          date: row.date,
+          time_text: row.time_text,
+          message: `Room "${row.room_no}" is scheduled for multiple guides on ${row.date} (${row.time_text}).`,
+        });
+      } else {
+        roomSlots.set(roomKey, row.guide_id);
+      }
+    }
+
+    if (row.examiner_name) {
+      const exKey = `${row.examiner_name.trim().toLowerCase()}__${normDate}__${normTime}`;
+      if (examinerSlots.has(exKey)) {
+        warnings.push({
+          type: 'examiner',
+          examiner_name: row.examiner_name,
+          date: row.date,
+          time_text: row.time_text,
+          message: `Examiner "${row.examiner_name}" is assigned to multiple slots on ${row.date} (${row.time_text}).`,
+        });
+      } else {
+        examinerSlots.set(exKey, row.guide_id);
+      }
+    }
+  }
+
+  return warnings;
+}
+
+/**
+ * GET /api/projects/presentation-schedules
+ * Single-roundtrip aggregated fetch of stages/tabs, guide-grouped project groups,
+ * assigned panel mentors per stage, saved schedules/rows, and active faculty list.
+ */
+router.get('/presentation-schedules', verifyToken, requireProjectCoordinatorOrHOD, async (req, res) => {
+  try {
+    const acadYear = String(req.query.academic_year || '2026-27').trim();
+
+    const [stagesRes, groupsRes, panelRes, schedRes, rowsRes, facRes] = await Promise.all([
+      pool.query(
+        `SELECT id, name, sequence_order, scheduled_date_from, scheduled_date_to
+         FROM project_evaluation_stages
+         WHERE academic_year = $1 AND is_active = true
+         ORDER BY sequence_order ASC, id ASC`,
+        [acadYear]
+      ),
+      pool.query(
+        `SELECT g.id, g.group_code, g.batch, g.domain, g.guide_id,
+                u.name AS guide_name, f.designation AS guide_designation
+         FROM project_groups g
+         LEFT JOIN faculty f ON g.guide_id = f.id
+         LEFT JOIN users u ON f.user_id = u.id
+         WHERE g.academic_year = $1 AND g.status != 'WITHDRAWN'
+         ORDER BY g.group_code ASC`,
+        [acadYear]
+      ),
+      pool.query(
+        `SELECT pa.stage_id, pa.group_id, pa.panel_member_id AS faculty_id, u.name AS mentor_name
+         FROM project_panel_assignments pa
+         JOIN project_evaluation_stages s ON pa.stage_id = s.id
+         JOIN project_groups g ON pa.group_id = g.id
+         JOIN faculty f ON pa.panel_member_id = f.id
+         JOIN users u ON f.user_id = u.id
+         WHERE s.academic_year = $1
+           AND g.academic_year = $1
+           AND g.status != 'WITHDRAWN'
+           AND pa.panel_member_id != COALESCE(g.guide_id, -1)
+         ORDER BY u.name ASC`,
+        [acadYear]
+      ),
+      pool.query(
+        `SELECT pps.*, u.name AS updated_by_name
+         FROM project_presentation_schedules pps
+         LEFT JOIN users u ON pps.updated_by = u.id
+         WHERE pps.academic_year = $1
+         ORDER BY pps.id ASC`,
+        [acadYear]
+      ),
+      pool.query(
+        `SELECT r.*, pps.schedule_key
+         FROM project_presentation_schedule_rows r
+         JOIN project_presentation_schedules pps ON r.schedule_id = pps.id
+         WHERE pps.academic_year = $1`,
+        [acadYear]
+      ),
+      pool.query(
+        `SELECT f.id, u.name, f.designation, f.department,
+                (dg.id IS NOT NULL) AS is_designated_guide
+         FROM faculty f
+         JOIN users u ON f.user_id = u.id
+         LEFT JOIN project_designated_guides dg ON dg.faculty_id = f.id AND dg.academic_year = $1
+         WHERE u.is_active = true
+         ORDER BY u.name ASC`,
+        [acadYear]
+      ),
+    ]);
+
+    const tabs = stagesRes.rows.length > 0
+      ? stagesRes.rows.map((s) => ({
+          key: `stage_${s.id}`,
+          stage_id: s.id,
+          sequence_order: s.sequence_order,
+          label: s.name,
+          defaultTitle: `BE Project ${s.name} Schedule`,
+          scheduled_date_from: formatPgDateOnly(s.scheduled_date_from),
+          scheduled_date_to: formatPgDateOnly(s.scheduled_date_to),
+        }))
+      : [
+          { key: 'pres_1', stage_id: null, sequence_order: 1, label: 'Presentation 1', defaultTitle: 'BE Project Presentation 1 Schedule', scheduled_date_from: '', scheduled_date_to: '' },
+          { key: 'pres_2', stage_id: null, sequence_order: 2, label: 'Presentation 2', defaultTitle: 'BE Project Presentation 2 Schedule', scheduled_date_from: '', scheduled_date_to: '' },
+        ];
+
+    const guideMap = new Map();
+    const groupToGuideMap = new Map();
+    const unassignedGroups = [];
+
+    for (const g of groupsRes.rows) {
+      if (!g.guide_id || !g.guide_name) {
+        unassignedGroups.push({
+          id: g.id,
+          group_code: g.group_code,
+          group_no: extractGroupNumber(g.group_code),
+        });
+        continue;
+      }
+
+      groupToGuideMap.set(g.id, g.guide_id);
+
+      if (!guideMap.has(g.guide_id)) {
+        guideMap.set(g.guide_id, {
+          guide_id: g.guide_id,
+          guide_name: g.guide_name,
+          guide_designation: g.guide_designation || '',
+          group_codes: [],
+          group_nos: [],
+        });
+      }
+
+      const entry = guideMap.get(g.guide_id);
+      entry.group_codes.push(g.group_code);
+      const num = extractGroupNumber(g.group_code);
+      entry.group_nos.push(num !== null ? num : g.group_code);
+    }
+
+    const guides = Array.from(guideMap.values())
+      .map((guide) => ({
+        ...guide,
+        group_codes: guide.group_codes.sort(compareGroupCodes),
+        group_nos: guide.group_nos.sort((a, b) => {
+          if (typeof a === 'number' && typeof b === 'number') return a - b;
+          return String(a).localeCompare(String(b));
+        }),
+      }))
+      .sort((a, b) => a.guide_name.localeCompare(b.guide_name));
+
+    unassignedGroups.sort((a, b) => compareGroupCodes(a.group_code, b.group_code));
+
+    // Aggregate panel mentors per stage -> guide in O(P)
+    const stageMentorAcc = new Map();
+    for (const p of panelRes.rows) {
+      const guideId = groupToGuideMap.get(p.group_id);
+      if (!guideId) continue;
+      if (!stageMentorAcc.has(p.stage_id)) stageMentorAcc.set(p.stage_id, new Map());
+      const byGuide = stageMentorAcc.get(p.stage_id);
+      if (!byGuide.has(guideId)) byGuide.set(guideId, new Map());
+      byGuide.get(guideId).set(p.faculty_id, p.mentor_name);
+    }
+
+    const stageMentorsByGuide = {};
+    for (const [stageId, byGuide] of stageMentorAcc.entries()) {
+      stageMentorsByGuide[stageId] = {};
+      for (const [guideId, mentorMap] of byGuide.entries()) {
+        const facultyIds = Array.from(mentorMap.keys());
+        const names = Array.from(mentorMap.values());
+        stageMentorsByGuide[stageId][guideId] = {
+          examiner_name: names.join(', '),
+          examiner_faculty_id: facultyIds.length === 1 ? facultyIds[0] : null,
+          mentor_count: facultyIds.length,
+        };
+      }
+    }
+
+    const schedules = {};
+    for (const s of schedRes.rows) {
+      schedules[s.schedule_key] = {
+        id: s.id,
+        schedule_key: s.schedule_key,
+        stage_id: s.stage_id,
+        title: s.title,
+        updated_by: s.updated_by,
+        updated_by_name: s.updated_by_name,
+        updated_at: s.updated_at,
+        rows: {},
+      };
+    }
+
+    for (const r of rowsRes.rows) {
+      if (schedules[r.schedule_key]) {
+        schedules[r.schedule_key].rows[r.guide_id] = {
+          id: r.id,
+          guide_id: r.guide_id,
+          room_no: r.room_no || '',
+          date: formatPgDateOnly(r.date),
+          time_text: r.time_text || '',
+          examiner_name: r.examiner_name || '',
+          examiner_faculty_id: r.examiner_faculty_id || null,
+        };
+      }
+    }
+
+    res.json({
+      academic_year: acadYear,
+      tabs,
+      guides,
+      unassigned_groups: unassignedGroups,
+      stage_mentors_by_guide: stageMentorsByGuide,
+      schedules,
+      faculty_list: facRes.rows,
+    });
+  } catch (err) {
+    console.error('[Projects] GET /presentation-schedules:', err);
+    res.status(500).json({ error: 'Failed to fetch BE project presentation schedules' });
+  }
+});
+
+/**
+ * PUT /api/projects/presentation-schedules/:scheduleKey
+ * Batch upsert schedule header and all guide rows in a single UNNEST SQL call.
+ */
+router.put('/presentation-schedules/:scheduleKey', verifyToken, requireProjectCoordinatorOrHOD, async (req, res) => {
+  const scheduleKey = String(req.params.scheduleKey || '').trim();
+  if (!/^[a-zA-Z0-9_-]{1,64}$/.test(scheduleKey)) {
+    return res.status(400).json({ error: 'Invalid schedule key' });
+  }
+
+  const acadYear = String(req.body.academic_year || '2026-27').trim();
+  if (!acadYear) {
+    return res.status(400).json({ error: 'Academic year is required' });
+  }
+
+  const rawStageId = req.body.stage_id ? parseInt(req.body.stage_id, 10) : null;
+  const stageId = Number.isInteger(rawStageId) && rawStageId > 0 ? rawStageId : null;
+  const titleInput = req.body.title ? String(req.body.title).trim() : '';
+  const scheduleTitle = titleInput || 'BE Project Presentation Schedule';
+
+  // Deduplicate and normalize rows in O(N)
+  const deduped = new Map();
+  if (Array.isArray(req.body.rows)) {
+    for (const row of req.body.rows) {
+      const guideId = parseInt(row.guide_id, 10);
+      if (!Number.isInteger(guideId) || guideId <= 0) continue;
+
+      const rawDate = row.date ? String(row.date).trim() : '';
+      const validDate = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : null;
+      const rawExFacId = row.examiner_faculty_id ? parseInt(row.examiner_faculty_id, 10) : null;
+
+      deduped.set(guideId, {
+        guide_id: guideId,
+        room_no: row.room_no ? String(row.room_no).trim() : null,
+        date: validDate,
+        time_text: row.time_text ? String(row.time_text).trim() : null,
+        examiner_name: row.examiner_name ? String(row.examiner_name).trim() : null,
+        examiner_faculty_id: Number.isInteger(rawExFacId) && rawExFacId > 0 ? rawExFacId : null,
+      });
+    }
+  }
+
+  const normalizedRows = Array.from(deduped.values());
+  const clashWarnings = detectScheduleClashes(normalizedRows);
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+
+    let verifiedStageId = null;
+    if (stageId) {
+      const stageCheck = await client.query(
+        'SELECT id FROM project_evaluation_stages WHERE id = $1 AND academic_year = $2',
+        [stageId, acadYear]
+      );
+      if (stageCheck.rows.length > 0) {
+        verifiedStageId = stageCheck.rows[0].id;
+      }
+    }
+
+    const schedRes = await client.query(
+      `INSERT INTO project_presentation_schedules (academic_year, stage_id, schedule_key, title, updated_by, updated_at)
+       VALUES ($1, $2, $3, $4, $5, NOW())
+       ON CONFLICT (academic_year, schedule_key)
+       DO UPDATE SET stage_id = COALESCE(EXCLUDED.stage_id, project_presentation_schedules.stage_id),
+                     title = EXCLUDED.title,
+                     updated_by = EXCLUDED.updated_by,
+                     updated_at = NOW()
+       RETURNING id, updated_at`,
+      [acadYear, verifiedStageId, scheduleKey, scheduleTitle, req.user.id]
+    );
+
+    const scheduleId = schedRes.rows[0].id;
+    const updatedAt = schedRes.rows[0].updated_at;
+
+    if (normalizedRows.length > 0) {
+      const guideIds = normalizedRows.map((r) => r.guide_id);
+      const roomNos = normalizedRows.map((r) => r.room_no);
+      const dates = normalizedRows.map((r) => r.date);
+      const timeTexts = normalizedRows.map((r) => r.time_text);
+      const examinerNames = normalizedRows.map((r) => r.examiner_name);
+      const examinerFacultyIds = normalizedRows.map((r) => r.examiner_faculty_id);
+
+      await client.query(
+        `INSERT INTO project_presentation_schedule_rows
+           (schedule_id, guide_id, room_no, date, time_text, examiner_name, examiner_faculty_id)
+         SELECT $1, u.guide_id, u.room_no, u.date, u.time_text, u.examiner_name, u.examiner_faculty_id
+         FROM UNNEST($2::int[], $3::text[], $4::date[], $5::text[], $6::text[], $7::int[])
+           AS u(guide_id, room_no, date, time_text, examiner_name, examiner_faculty_id)
+         ON CONFLICT (schedule_id, guide_id)
+         DO UPDATE SET
+           room_no = EXCLUDED.room_no,
+           date = EXCLUDED.date,
+           time_text = EXCLUDED.time_text,
+           examiner_name = EXCLUDED.examiner_name,
+           examiner_faculty_id = EXCLUDED.examiner_faculty_id`,
+        [scheduleId, guideIds, roomNos, dates, timeTexts, examinerNames, examinerFacultyIds]
+      );
+
+      await client.query(
+        `DELETE FROM project_presentation_schedule_rows
+         WHERE schedule_id = $1 AND NOT (guide_id = ANY($2::int[]))`,
+        [scheduleId, guideIds]
+      );
+    } else {
+      await client.query(
+        `DELETE FROM project_presentation_schedule_rows WHERE schedule_id = $1`,
+        [scheduleId]
+      );
+    }
+
+    await client.query('COMMIT');
+
+    res.json({
+      success: true,
+      schedule_id: scheduleId,
+      schedule_key: scheduleKey,
+      updated_at: updatedAt,
+      updated_by_name: req.user.name,
+      warnings: clashWarnings,
+    });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    console.error('[Projects] PUT /presentation-schedules/:scheduleKey:', err);
+    res.status(500).json({ error: 'Failed to save BE project presentation schedule' });
+  } finally {
+    client.release();
   }
 });
 

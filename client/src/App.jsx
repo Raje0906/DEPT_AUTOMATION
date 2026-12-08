@@ -28,6 +28,7 @@ import MarksEntry from './pages/faculty/MarksEntry'
 import ClassReports from './pages/faculty/ClassReports'
 import ProjectEval from './pages/faculty/ProjectEval'
 import BEProjectGovernance from './pages/faculty/BEProjectGovernance'
+import BEProjectSchedule from './pages/faculty/BEProjectSchedule'
 import Magazines from './pages/faculty/Magazines'
 import CreateMagazineForm from './pages/faculty/magazine/CreateMagazineForm'
 import MagazineEditor from './pages/faculty/magazine/MagazineEditor'
@@ -142,7 +143,9 @@ export default function App() {
             <Route path="/faculty/reports" element={<FacultyLayout><ClassReports /></FacultyLayout>} />
             <Route path="/faculty/project-eval" element={<FacultyLayout><ProjectEval /></FacultyLayout>} />
             <Route path="/faculty/project-coordination" element={<FacultyLayout><BEProjectGovernance /></FacultyLayout>} />
+            <Route path="/faculty/project-coordination/schedule" element={<FacultyLayout><BEProjectSchedule /></FacultyLayout>} />
             <Route path="/hod/project-governance" element={<Navigate to="/hod/projects" replace />} />
+            <Route path="/hod/projects/schedule" element={<HODLayout><BEProjectSchedule /></HODLayout>} />
             <Route path="/faculty/magazines" element={<FacultyLayout><Magazines /></FacultyLayout>} />
             <Route path="/faculty/magazines/create" element={<MagazineCreatorLayout><CreateMagazineForm /></MagazineCreatorLayout>} />
             <Route path="/faculty/magazines/editor/:id" element={<MagazineEditor />} />
