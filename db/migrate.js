@@ -1276,6 +1276,34 @@ async function runMigrations() {
              ('2026-27', 5, 75.0, 50.0, 65.0, 48, TRUE, FALSE),
              ('2026-27', 3, 75.0, 50.0, 65.0, 48, TRUE, FALSE)
       ON CONFLICT (academic_year, semester) DO NOTHING;
+
+      -- ─── BE PROJECT PRESENTATION SCHEDULES ──────────────────────────────────
+      CREATE TABLE IF NOT EXISTS project_presentation_schedules (
+        id            SERIAL PRIMARY KEY,
+        academic_year VARCHAR(20) NOT NULL,
+        stage_id      INTEGER REFERENCES project_evaluation_stages(id) ON DELETE CASCADE,
+        schedule_key  VARCHAR(64) NOT NULL,
+        title         VARCHAR(255) NOT NULL DEFAULT 'BE Project Presentation Schedule',
+        updated_by    INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        updated_at    TIMESTAMPTZ DEFAULT NOW(),
+        UNIQUE (academic_year, schedule_key)
+      );
+
+      CREATE TABLE IF NOT EXISTS project_presentation_schedule_rows (
+        id                  SERIAL PRIMARY KEY,
+        schedule_id         INTEGER NOT NULL REFERENCES project_presentation_schedules(id) ON DELETE CASCADE,
+        guide_id            INTEGER NOT NULL REFERENCES faculty(id) ON DELETE CASCADE,
+        room_no             VARCHAR(100),
+        date                DATE,
+        time_text           VARCHAR(100),
+        examiner_name       VARCHAR(255),
+        examiner_faculty_id INTEGER REFERENCES faculty(id) ON DELETE SET NULL,
+        UNIQUE (schedule_id, guide_id)
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_proj_psched_ay ON project_presentation_schedules(academic_year);
+      CREATE INDEX IF NOT EXISTS idx_proj_psched_rows_sched ON project_presentation_schedule_rows(schedule_id);
+      CREATE INDEX IF NOT EXISTS idx_proj_psched_rows_guide ON project_presentation_schedule_rows(guide_id);
     `);
 
     await client.query('COMMIT');

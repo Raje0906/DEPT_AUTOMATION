@@ -215,12 +215,6 @@ export default function ProjectEval() {
 
                   {/* Evaluation Stages & Continuous Assessment */}
                   <div className="pt-3 border-t border-rule space-y-2.5">
-                    <div className="flex items-center justify-between gap-1">
-                      <p className="text-xs font-mono font-bold uppercase tracking-wider text-slate-800">
-                        Continuous Assessment Evaluation Stages
-                      </p>
-                    </div>
-
                     {(!g.stages || g.stages.length === 0) ? (
                       <p className="text-xs text-draft italic">No evaluation stages configured.</p>
                     ) : (
@@ -421,12 +415,10 @@ export default function ProjectEval() {
                 <div>
                   <span className="text-draft font-bold">Project Guide: </span>
                   <span className="text-navy font-semibold">{formData.assignment.guide_name || 'Unassigned'}</span>
-                  {formData.isReadOnly ? (
+                  {formData.isReadOnly && (
                     <span className="text-draft ml-3">
                       · Evaluated by: <strong className="text-navy">{formData.otherEvaluator || formData.assignment.evaluator_name || 'Assigned Evaluator'}</strong> ({formData.otherRole || 'Evaluator'})
                     </span>
-                  ) : (
-                    <span className="text-draft ml-3">· Award marks for each individual rubric criterion below.</span>
                   )}
                 </div>
               </div>
@@ -485,9 +477,6 @@ export default function ProjectEval() {
                       {/* Expandable Criteria Scoring Breakdown */}
                       {isExpanded && (
                         <div className="p-4 bg-paper/50 border-t border-rule space-y-3">
-                          <div className="text-xs text-draft font-semibold">
-                            Detailed Rubric Breakdown ({formData.criteria.length} criteria)
-                          </div>
                           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                             {formData.criteria.map((crit) => {
                               const curr = mScores[crit.id] || { marks_awarded: 0, remark: '' };
