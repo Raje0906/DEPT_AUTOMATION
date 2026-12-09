@@ -1,86 +1,84 @@
-import React from 'react'
+import React, { Suspense, lazy } from 'react'
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { Toaster } from 'react-hot-toast'
 import { AuthProvider } from './contexts/AuthContext'
 import { MagazineProvider } from './contexts/MagazineContext'
 import ProtectedRoute from './components/ProtectedRoute'
 import Layout from './components/Layout'
+import { Analytics } from '@vercel/analytics/react'
 
-// Auth
+// Auth (keep eager for instant landing)
 import Login from './pages/auth/Login'
 import Register from './pages/auth/Register'
 
-// Student
-import StudentDashboard from './pages/student/StudentDashboard'
-import StudentResults from './pages/student/StudentResults'
-import CGPAView from './pages/student/CGPAView'
-import StudentProject from './pages/student/StudentProject'
-import SeminarGroupRegistration from './pages/student/SeminarGroupRegistration'
-import StudentMagazine from './pages/student/StudentMagazine'
-import StudentClubActivities from './pages/student/StudentClubActivities'
-import StudentFeedback from './pages/student/StudentFeedback'
-import StudentAttendance from './pages/student/StudentAttendance'
+// Lazy-loaded role pages for fast mobile bundle loading
+const StudentDashboard = lazy(() => import('./pages/student/StudentDashboard'))
+const StudentResults = lazy(() => import('./pages/student/StudentResults'))
+const CGPAView = lazy(() => import('./pages/student/CGPAView'))
+const StudentProject = lazy(() => import('./pages/student/StudentProject'))
+const SeminarGroupRegistration = lazy(() => import('./pages/student/SeminarGroupRegistration'))
+const StudentMagazine = lazy(() => import('./pages/student/StudentMagazine'))
+const StudentClubActivities = lazy(() => import('./pages/student/StudentClubActivities'))
+const StudentFeedback = lazy(() => import('./pages/student/StudentFeedback'))
+const StudentAttendance = lazy(() => import('./pages/student/StudentAttendance'))
 
-// Faculty
-import FacultyDashboard from './pages/faculty/FacultyDashboard'
-import ResultGeneration from './pages/faculty/ResultGeneration'
-import MarksEntry from './pages/faculty/MarksEntry'
-import ClassReports from './pages/faculty/ClassReports'
-import ProjectEval from './pages/faculty/ProjectEval'
-import BEProjectGovernance from './pages/faculty/BEProjectGovernance'
-import BEProjectSchedule from './pages/faculty/BEProjectSchedule'
-import Magazines from './pages/faculty/Magazines'
-import CreateMagazineForm from './pages/faculty/magazine/CreateMagazineForm'
-import MagazineEditor from './pages/faculty/magazine/MagazineEditor'
-import MagazinePreview from './pages/faculty/magazine/MagazinePreview'
-import OnlineMagazineViewer from './pages/faculty/magazine/OnlineMagazineViewer'
-import FeedbackDashboard from './pages/faculty/feedback/FeedbackDashboard'
-import ManageClubs from './pages/faculty/ManageClubs'
-import RemedialClasses from './pages/faculty/RemedialClasses'
-import InsemMarksheetAnalysis from './pages/faculty/InsemMarksheetAnalysis'
-import EndTermInternalMarksheet from './pages/faculty/EndTermInternalMarksheet'
-import ClassTeacherNamelist from './pages/faculty/ClassTeacherNamelist'
-import TakeAttendancePWA from './pages/faculty/TakeAttendancePWA'
-import ClassTeacherDefaulters from './pages/faculty/ClassTeacherDefaulters'
+const FacultyDashboard = lazy(() => import('./pages/faculty/FacultyDashboard'))
+const ResultGeneration = lazy(() => import('./pages/faculty/ResultGeneration'))
+const MarksEntry = lazy(() => import('./pages/faculty/MarksEntry'))
+const ClassReports = lazy(() => import('./pages/faculty/ClassReports'))
+const ProjectEval = lazy(() => import('./pages/faculty/ProjectEval'))
+const BEProjectGovernance = lazy(() => import('./pages/faculty/BEProjectGovernance'))
+const BEProjectSchedule = lazy(() => import('./pages/faculty/BEProjectSchedule'))
+const Magazines = lazy(() => import('./pages/faculty/Magazines'))
+const CreateMagazineForm = lazy(() => import('./pages/faculty/magazine/CreateMagazineForm'))
+const MagazineEditor = lazy(() => import('./pages/faculty/magazine/MagazineEditor'))
+const MagazinePreview = lazy(() => import('./pages/faculty/magazine/MagazinePreview'))
+const OnlineMagazineViewer = lazy(() => import('./pages/faculty/magazine/OnlineMagazineViewer'))
+const FeedbackDashboard = lazy(() => import('./pages/faculty/feedback/FeedbackDashboard'))
+const ManageClubs = lazy(() => import('./pages/faculty/ManageClubs'))
+const RemedialClasses = lazy(() => import('./pages/faculty/RemedialClasses'))
+const InsemMarksheetAnalysis = lazy(() => import('./pages/faculty/InsemMarksheetAnalysis'))
+const EndTermInternalMarksheet = lazy(() => import('./pages/faculty/EndTermInternalMarksheet'))
+const ClassTeacherNamelist = lazy(() => import('./pages/faculty/ClassTeacherNamelist'))
+const TakeAttendancePWA = lazy(() => import('./pages/faculty/TakeAttendancePWA'))
+const ClassTeacherDefaulters = lazy(() => import('./pages/faculty/ClassTeacherDefaulters'))
 
-// HOD
-import HODDashboard from './pages/hod/HODDashboard'
-import TeacherManagement from './pages/hod/TeacherManagement'
-import CoordinatorAssignment from './pages/hod/CoordinatorAssignment'
-import MarksApproval from './pages/hod/MarksApproval'
-import PublishResults from './pages/hod/PublishResults'
-import HODAnalytics from './pages/hod/HODAnalytics'
-import HODProjectView from './pages/hod/HODProjectView'
-import HODMagazineApprovals from './pages/hod/HODMagazineApprovals'
-import TermRollover from './pages/hod/TermRollover'
-import HODAttendance from './pages/hod/HODAttendance'
-import TimetableManager from './pages/hod/TimetableManager'
+const HODDashboard = lazy(() => import('./pages/hod/HODDashboard'))
+const TeacherManagement = lazy(() => import('./pages/hod/TeacherManagement'))
+const CoordinatorAssignment = lazy(() => import('./pages/hod/CoordinatorAssignment'))
+const MarksApproval = lazy(() => import('./pages/hod/MarksApproval'))
+const PublishResults = lazy(() => import('./pages/hod/PublishResults'))
+const HODAnalytics = lazy(() => import('./pages/hod/HODAnalytics'))
+const HODProjectView = lazy(() => import('./pages/hod/HODProjectView'))
+const HODMagazineApprovals = lazy(() => import('./pages/hod/HODMagazineApprovals'))
+const TermRollover = lazy(() => import('./pages/hod/TermRollover'))
+const HODAttendance = lazy(() => import('./pages/hod/HODAttendance'))
+const TimetableManager = lazy(() => import('./pages/hod/TimetableManager'))
 
-// Seminar Tool
-import SeminarSessions from './pages/seminar/SeminarSessions'
-import SeminarUpload from './pages/seminar/SeminarUpload'
-import SeminarAssignment from './pages/seminar/SeminarAssignment'
-import SeminarReview from './pages/seminar/SeminarReview'
-import SeminarGuideView from './pages/seminar/SeminarGuideView'
-import SeminarEvaluation from './pages/seminar/SeminarEvaluation'
-import SeminarMarksOverview from './pages/seminar/SeminarMarksOverview'
-import SeminarSchedule from './pages/seminar/SeminarSchedule'
-import SeminarMetricsConfig from './pages/seminar/SeminarMetricsConfig'
+const SeminarSessions = lazy(() => import('./pages/seminar/SeminarSessions'))
+const SeminarUpload = lazy(() => import('./pages/seminar/SeminarUpload'))
+const SeminarAssignment = lazy(() => import('./pages/seminar/SeminarAssignment'))
+const SeminarReview = lazy(() => import('./pages/seminar/SeminarReview'))
+const SeminarGuideView = lazy(() => import('./pages/seminar/SeminarGuideView'))
+const SeminarEvaluation = lazy(() => import('./pages/seminar/SeminarEvaluation'))
+const SeminarMarksOverview = lazy(() => import('./pages/seminar/SeminarMarksOverview'))
+const SeminarSchedule = lazy(() => import('./pages/seminar/SeminarSchedule'))
+const SeminarMetricsConfig = lazy(() => import('./pages/seminar/SeminarMetricsConfig'))
 
-// Alumni
-import AlumniFeedback from './pages/alumni/AlumniFeedback'
-import DistinguishedAlumni from './pages/alumni/DistinguishedAlumni'
+const AlumniFeedback = lazy(() => import('./pages/alumni/AlumniFeedback'))
+const DistinguishedAlumni = lazy(() => import('./pages/alumni/DistinguishedAlumni'))
+const HODSeminarMgmt = lazy(() => import('./pages/hod/HODSeminarMgmt'))
+const ResourceBookingCalendar = lazy(() => import('./pages/shared/ResourceBookingCalendar'))
+const ExamSeatingPlanner = lazy(() => import('./pages/exam/ExamSeatingPlanner'))
+const NotFound = lazy(() => import('./pages/NotFound'))
 
-// HOD Seminar Approval
-import HODSeminarMgmt from './pages/hod/HODSeminarMgmt'
-
-// Booking Calendar & Exam Planner
-import ResourceBookingCalendar from './pages/shared/ResourceBookingCalendar'
-import ExamSeatingPlanner from './pages/exam/ExamSeatingPlanner'
-
-// Error Pages
-import NotFound from './pages/NotFound'
-import { Analytics } from '@vercel/analytics/react';
+function PageFallback() {
+  return (
+    <div className="min-h-screen bg-paper flex items-center justify-center">
+      <div className="text-sm text-draft font-medium">Loading view…</div>
+    </div>
+  )
+}
 
 function StudentLayout({ children }) {
   return <ProtectedRoute role="student"><Layout>{children}</Layout></ProtectedRoute>
@@ -120,7 +118,8 @@ export default function App() {
               duration: 4000,
             }}
           />
-          <Routes>
+          <Suspense fallback={<PageFallback />}>
+            <Routes>
             <Route path="/" element={<Navigate to="/login" replace />} />
             <Route path="/login" element={<Login />} />
             <Route path="/register" element={<Register />} />
@@ -213,7 +212,8 @@ export default function App() {
 
             {/* Fallback 404 */}
             <Route path="*" element={<NotFound />} />
-          </Routes>
+            </Routes>
+          </Suspense>
         </MagazineProvider>
       </AuthProvider>
       <Analytics />

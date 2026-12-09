@@ -11,6 +11,7 @@ const {
   calculateAttendancePercentage,
   computeRecoveryAdvisor,
   getAttendanceSettings,
+  getReferenceCatalog,
   getRosterForSlot,
   getFacultyTodaySchedule,
   rollupMonthlyAttendanceForScope,
@@ -87,16 +88,15 @@ router.get('/today', requireRole('faculty', 'hod'), async (req, res) => {
     const dateStr = req.query.date || getTodayDateString();
     const facultyId = req.query.faculty_id ? Number(req.query.faculty_id) : req.user.faculty_id;
 
-    const schedule = await getFacultyTodaySchedule({ facultyId, dateStr, academicYear });
-    const [subjectsRes, divisionsRes] = await Promise.all([
-      pool.query(`SELECT id, code, name, semester, subject_type FROM subjects ORDER BY semester, code`),
-      pool.query(`SELECT DISTINCT division FROM students ORDER BY division ASC`),
+    const [schedule, catalog] = await Promise.all([
+      getFacultyTodaySchedule({ facultyId, dateStr, academicYear }),
+      getReferenceCatalog(),
     ]);
 
     res.json({
       ...schedule,
-      subjects: subjectsRes.rows,
-      divisions: divisionsRes.rows.map(r => r.division),
+      subjects: catalog.subjects,
+      divisions: catalog.divisions,
     });
   } catch (err) {
     console.error('[Attendance] Today schedule error:', err.message);
@@ -777,6 +777,7 @@ router.put('/settings', requireRole('hod'), async (req, res) => {
         req.user.id,
       ]
     );
+    require('../services/ttlCache').invalidate(`settings:${academic_year}:${Number(semester)}`);
     res.json({ success: true, settings: result.rows[0] });
   } catch (err) {
     console.error('[Attendance] Save settings error:', err.message);

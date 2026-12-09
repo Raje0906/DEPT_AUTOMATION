@@ -62,7 +62,13 @@ export default function TakeAttendancePWA() {
   const [sessions, setSessions] = useState([]);
 
   const loadSchedule = useCallback(async (dateStr) => {
-    setLoading(true);
+    const cached = getCachedTodaySchedule(user?.faculty_id || user?.id, dateStr);
+    if (cached) {
+      setSchedule(cached);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     try {
       const res = await api.get(`/attendance/today?date=${encodeURIComponent(dateStr)}`);
       setSchedule(res.data);
@@ -75,10 +81,8 @@ export default function TakeAttendancePWA() {
         setRegSubjectId(String(teSubj.id));
       }
     } catch (err) {
-      const cached = getCachedTodaySchedule(user?.faculty_id || user?.id, dateStr);
       if (cached) {
-        setSchedule(cached);
-        toast('Loaded cached schedule (offline mode)', { icon: '📶' });
+        toast('Showing cached schedule (offline)', { icon: '📶' });
       } else {
         toast.error(err.response?.data?.error || 'Could not load today schedule');
       }
@@ -208,10 +212,32 @@ export default function TakeAttendancePWA() {
         setActiveSlot(null);
         return;
       }
-      await api.post('/attendance/sessions', payload);
+      const saveRes = await api.post('/attendance/sessions', payload);
+      const savedSession = saveRes.data?.session;
+      // Optimistically update local schedule & cache immediately for snappy mobile UX
+      if (savedSession && activeSlot.id) {
+        setSchedule(prev => {
+          if (!prev) return prev;
+          const next = {
+            ...prev,
+            slots: prev.slots.map(s => (
+              s.id === activeSlot.id
+                ? {
+                    ...s,
+                    session_id: savedSession.id,
+                    session_status: savedSession.status,
+                    topic_covered: topicCovered,
+                    existing_records: payload.records,
+                  }
+                : s
+            )),
+          };
+          cacheTodaySchedule(user?.faculty_id || user?.id, selectedDate, next);
+          return next;
+        });
+      }
       toast.success(sessionStatus === 'CANCELLED' ? 'Slot marked as cancelled' : 'Attendance saved to database');
       setActiveSlot(null);
-      loadSchedule(selectedDate);
     } catch (err) {
       if (!err.response || err.response.status >= 500) {
         queueOfflineAttendance(payload);

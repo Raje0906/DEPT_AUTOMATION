@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import api from '../api/axios';
+import { clearAllAttendanceCaches } from '../utils/offlineAttendanceQueue';
 
 const AuthContext = createContext(null);
 
@@ -107,6 +108,7 @@ export function AuthProvider({ children }) {
   const logout = () => {
     localStorage.removeItem('token');
     localStorage.removeItem('user');
+    clearAllAttendanceCaches();
     setUser(null);
   };
 

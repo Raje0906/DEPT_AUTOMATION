@@ -2,6 +2,9 @@ const express = require('express');
 const pool = require('../db/pool');
 const { verifyToken, requireRole } = require('../middleware/auth');
 const { normalizeDivisionName, ROLL_NO_ORDER_SQL } = require('../services/attendanceService');
+const ttlCache = require('../services/ttlCache');
+
+const TIMETABLE_TTL_MS = 10 * 60 * 1000;
 
 const router = express.Router();
 router.use(verifyToken);
@@ -57,27 +60,32 @@ router.get('/', async (req, res) => {
 
     sql += ` ORDER BY ts.division ASC, ts.day_of_week ASC, ts.slot_number ASC, ts.lab_batch ASC`;
 
-    const [slotsRes, holidaysRes, subjectsRes, facultyRes] = await Promise.all([
-      pool.query(sql, params),
-      pool.query(
-        `SELECT * FROM academic_holidays WHERE academic_year = $1 ORDER BY holiday_date ASC`,
-        [academicYear]
-      ),
-      pool.query(`SELECT id, code, name, semester, subject_type FROM subjects ORDER BY semester, code`),
-      pool.query(
-        `SELECT f.id, f.employee_id, u.name, f.designation
-         FROM faculty f JOIN users u ON u.id = f.user_id
-         ORDER BY f.employee_id ASC`
-      ),
-    ]);
+    const cacheKey = `timetable:${academicYear}:${semester || 'all'}:${division || 'all'}:${req.query.faculty_id === 'me' ? req.user.faculty_id : (req.query.faculty_id || 'all')}`;
+    const payload = await ttlCache.getOrSet(cacheKey, TIMETABLE_TTL_MS, async () => {
+      const [slotsRes, holidaysRes, subjectsRes, facultyRes] = await Promise.all([
+        pool.query(sql, params),
+        pool.query(
+          `SELECT * FROM academic_holidays WHERE academic_year = $1 ORDER BY holiday_date ASC`,
+          [academicYear]
+        ),
+        pool.query(`SELECT id, code, name, semester, subject_type FROM subjects ORDER BY semester, code`),
+        pool.query(
+          `SELECT f.id, f.employee_id, u.name, f.designation
+           FROM faculty f JOIN users u ON u.id = f.user_id
+           ORDER BY f.employee_id ASC`
+        ),
+      ]);
 
-    res.json({
-      academic_year: academicYear,
-      slots: slotsRes.rows,
-      holidays: holidaysRes.rows,
-      subjects: subjectsRes.rows,
-      faculty: facultyRes.rows,
+      return {
+        academic_year: academicYear,
+        slots: slotsRes.rows,
+        holidays: holidaysRes.rows,
+        subjects: subjectsRes.rows,
+        faculty: facultyRes.rows,
+      };
     });
+
+    res.json(payload);
   } catch (err) {
     console.error('[Timetable] GET error:', err.message);
     res.status(500).json({ error: 'Failed to load timetable' });
@@ -166,6 +174,7 @@ router.post('/slots', requireRole('hod', 'faculty'), async (req, res) => {
       ]
     );
 
+    ttlCache.invalidate('timetable:');
     res.json({ success: true, slot: inserted.rows[0] });
   } catch (err) {
     console.error('[Timetable] Create slot error:', err.message);
@@ -184,6 +193,7 @@ router.delete('/slots/:id', requireRole('hod', 'faculty'), async (req, res) => {
     }
 
     await pool.query(`UPDATE timetable_slots SET is_active = FALSE WHERE id = $1`, [req.params.id]);
+    ttlCache.invalidate('timetable:');
     res.json({ success: true });
   } catch (err) {
     console.error('[Timetable] Delete slot error:', err.message);
@@ -206,6 +216,8 @@ router.post('/holidays', requireRole('hod', 'faculty'), async (req, res) => {
        RETURNING *`,
       [holiday_date, academic_year, title.trim(), applies_to_division, req.user.id]
     );
+    ttlCache.invalidate('timetable:');
+    ttlCache.invalidate('holidays:');
     res.json({ success: true, holiday: result.rows[0] });
   } catch (err) {
     console.error('[Timetable] Holiday error:', err.message);
@@ -216,6 +228,8 @@ router.post('/holidays', requireRole('hod', 'faculty'), async (req, res) => {
 router.delete('/holidays/:id', requireRole('hod', 'faculty'), async (req, res) => {
   try {
     await pool.query(`DELETE FROM academic_holidays WHERE id = $1`, [req.params.id]);
+    ttlCache.invalidate('timetable:');
+    ttlCache.invalidate('holidays:');
     res.json({ success: true });
   } catch (err) {
     console.error('[Timetable] Delete holiday error:', err.message);
@@ -249,22 +263,20 @@ router.put('/students/lab-batches', requireRole('hod', 'faculty'), async (req, r
       return res.status(403).json({ error: 'Only HOD or Class Teacher can update lab batches.' });
     }
 
-    const client = await pool.connect();
-    try {
-      await client.query('BEGIN');
-      for (const a of assignments) {
-        await client.query(
-          `UPDATE students SET lab_batch = $1 WHERE id = $2 AND LOWER(TRIM(division)) = LOWER(TRIM($3))`,
-          [a.lab_batch || null, a.student_id, normDiv]
-        );
-      }
-      await client.query('COMMIT');
-    } catch (e) {
-      await client.query('ROLLBACK');
-      throw e;
-    } finally {
-      client.release();
+    if (assignments.length > 0) {
+      await pool.query(
+        `UPDATE students AS s
+         SET lab_batch = NULLIF(t.lab_batch, '')
+         FROM UNNEST($1::int[], $2::text[]) AS t(id, lab_batch)
+         WHERE s.id = t.id AND LOWER(TRIM(s.division)) = LOWER(TRIM($3))`,
+        [
+          assignments.map(a => Number(a.student_id)),
+          assignments.map(a => a.lab_batch || ''),
+          normDiv,
+        ]
+      );
     }
+    ttlCache.invalidate(`roster:${normDiv}:`);
     res.json({ success: true, updated: assignments.length });
   } catch (err) {
     console.error('[Timetable] Update lab batches error:', err.message);
