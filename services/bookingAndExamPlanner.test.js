@@ -1,0 +1,118 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const {
+  parseTimeToMinutes,
+  timesOverlap,
+  getIsoDayOfWeek,
+  findTimetableRoomClashes,
+  findBookingConflicts,
+} = require('./bookingService');
+const {
+  generateSeatingChart,
+  assignInvigilators,
+} = require('./examPlannerService');
+
+test('bookingService: time parsing and overlap handle boundary touches cleanly', () => {
+  assert.equal(parseTimeToMinutes('10:15'), 615);
+  assert.equal(parseTimeToMinutes('02:30 PM'), 870);
+  assert.equal(timesOverlap('10:15', '11:15', '11:15', '12:15'), false);
+  assert.equal(timesOverlap('10:15', '11:15', '11:00', '12:00'), true);
+  assert.equal(getIsoDayOfWeek('2026-12-09'), 3); // Wednesday
+});
+
+test('bookingService: detects timetable room clashes for classrooms but ignores hardware kits', () => {
+  const slots = [
+    { day_of_week: 3, start_time: '10:15', end_time: '11:15', room_no: '401', division: 'TE Comp 1', subject_label: 'CN', is_active: true },
+  ];
+  const room = { id: 1, code: '401', name: 'Classroom 401', category: 'CLASSROOM' };
+  const kit = { id: 12, code: 'KIT-IOT-A', name: 'IoT Sensor & ESP32 Kit', category: 'HARDWARE_KIT' };
+
+  const roomClashes = findTimetableRoomClashes({
+    resource: room,
+    bookingDate: '2026-12-09',
+    startTime: '10:30',
+    endTime: '11:30',
+    timetableSlots: slots,
+  });
+  assert.equal(roomClashes.length, 1);
+
+  const kitClashes = findTimetableRoomClashes({
+    resource: kit,
+    bookingDate: '2026-12-09',
+    startTime: '10:30',
+    endTime: '11:30',
+    timetableSlots: slots,
+  });
+  assert.equal(kitClashes.length, 0);
+});
+
+test('bookingService: ignores cancelled bookings and handles pg Date instances when checking conflicts', () => {
+  const existing = [
+    { id: 1, resource_id: 2, booking_date: new Date(2026, 11, 9), start_time: '14:00', end_time: '16:00', status: 'CANCELLED' },
+    { id: 2, resource_id: 2, booking_date: new Date(2026, 11, 9), start_time: '14:00', end_time: '16:00', status: 'CONFIRMED' },
+  ];
+  const conflicts = findBookingConflicts({
+    resourceId: 2,
+    bookingDate: '2026-12-09',
+    startTime: '15:00',
+    endTime: '17:00',
+    existingBookings: existing,
+  });
+  assert.equal(conflicts.length, 1);
+  assert.equal(conflicts[0].id, 2);
+});
+
+test('examPlannerService: generates alternating multi-division seating in roll order', () => {
+  const students = [
+    { id: 1, roll_no: '10', name: 'TE Ten', division: 'TE Comp 1', semester: 5 },
+    { id: 2, roll_no: '2', name: 'TE Two', division: 'TE Comp 1', semester: 5 },
+    { id: 3, roll_no: '1', name: 'TE One', division: 'TE Comp 1', semester: 5 },
+    { id: 4, roll_no: '1', name: 'SE One', division: 'SE Comp 1', semester: 3 },
+    { id: 5, roll_no: '2', name: 'SE Two', division: 'SE Comp 1', semester: 3 },
+    { id: 6, roll_no: '3', name: 'SE Three', division: 'SE Comp 1', semester: 3 },
+  ];
+  const rooms = [{ room_no: '401', rows: 2, cols: 2, seats_per_bench: 2 }];
+
+  const result = generateSeatingChart(students, rooms);
+  assert.equal(result.allocations.length, 6);
+  assert.equal(result.unseatedStudents.length, 0);
+  assert.equal(result.adjacencyStats.sameCohortBenchPairs, 0);
+  assert.equal(result.adjacencyStats.alternationRatePct, 100);
+
+  // First bench pairs roll 1 of one cohort with roll 1 of the other
+  const bench1 = result.allocations.filter((a) => a.bench_row === 1 && a.bench_col === 1);
+  assert.equal(bench1.length, 2);
+  assert.notEqual(bench1[0].division, bench1[1].division);
+  assert.equal(bench1[0].roll_no, '1');
+  assert.equal(bench1[1].roll_no, '1');
+});
+
+test('examPlannerService: assigns balanced invigilators with zero timetable clashes', () => {
+  const facultyList = [
+    { id: 1, employee_id: 'FAC1', name: 'Prof A', designation: 'Asst Prof' },
+    { id: 2, employee_id: 'FAC2', name: 'Prof B', designation: 'Asst Prof' },
+    { id: 3, employee_id: 'FAC3', name: 'Prof C', designation: 'Assoc Prof' },
+  ];
+  const timetableSlots = [
+    { day_of_week: 3, start_time: '10:00', end_time: '11:00', faculty_id: 1, co_faculty_ids: [], division: 'TE Comp 1', subject_label: 'DBMS', room_no: '401', is_active: true },
+  ];
+  const historicalCounts = { 1: 0, 2: 4, 3: 1 };
+  const rooms = [{ room_no: '401' }];
+
+  const res = assignInvigilators({
+    rooms,
+    facultyList,
+    timetableSlots,
+    historicalCounts,
+    examDate: '2026-12-09', // Wednesday
+    startTime: '10:00',
+    endTime: '11:30',
+    invigilatorsPerRoom: 1,
+  });
+
+  // FAC1 has a clash so must be excluded; FAC3 has lower historical count (1) than FAC2 (4)
+  assert.equal(res.clashedFaculty.length, 1);
+  assert.equal(res.clashedFaculty[0].faculty_id, 1);
+  assert.equal(res.duties.length, 1);
+  assert.equal(res.duties[0].faculty_id, 3);
+});

@@ -1304,6 +1304,112 @@ async function runMigrations() {
       CREATE INDEX IF NOT EXISTS idx_proj_psched_ay ON project_presentation_schedules(academic_year);
       CREATE INDEX IF NOT EXISTS idx_proj_psched_rows_sched ON project_presentation_schedule_rows(schedule_id);
       CREATE INDEX IF NOT EXISTS idx_proj_psched_rows_guide ON project_presentation_schedule_rows(guide_id);
+
+      -- ─── CLASSROOM, LAB, SEMINAR HALL & HARDWARE KIT BOOKINGS ────────────────
+      CREATE TABLE IF NOT EXISTS department_resources (
+        id         SERIAL PRIMARY KEY,
+        name       VARCHAR(150) NOT NULL,
+        code       VARCHAR(50)  UNIQUE NOT NULL,
+        category   VARCHAR(30)  NOT NULL CHECK (category IN ('CLASSROOM','LAB','SEMINAR_HALL','HARDWARE_KIT')),
+        location   VARCHAR(120),
+        capacity   INTEGER      NOT NULL DEFAULT 60,
+        specs      TEXT,
+        is_active  BOOLEAN      DEFAULT TRUE,
+        created_at TIMESTAMPTZ  DEFAULT NOW()
+      );
+
+      INSERT INTO department_resources (name, code, category, location, capacity, specs)
+      VALUES
+        ('Classroom 401', '401', 'CLASSROOM', '4th Floor, Computer Dept', 75, 'Smart Board, Projector, 40 Benches'),
+        ('Classroom 407', '407', 'CLASSROOM', '4th Floor, Computer Dept', 75, 'Projector, Whiteboard, 40 Benches'),
+        ('Classroom 408', '408', 'CLASSROOM', '4th Floor, Computer Dept', 75, 'Projector, Whiteboard, 40 Benches'),
+        ('Classroom 502', '502', 'CLASSROOM', '5th Floor, Computer Dept', 75, 'Projector, Audio System, 40 Benches'),
+        ('Classroom 503', '503', 'CLASSROOM', '5th Floor, Computer Dept', 75, 'Projector, Whiteboard, 40 Benches'),
+        ('Computer Lab 504', '504', 'LAB', '5th Floor, Computer Dept', 30, '30 Linux/Windows Workstations, LAN'),
+        ('Computer Lab 517', '517', 'LAB', '5th Floor, Computer Dept', 30, '30 High-RAM Workstations, GPU Nodes'),
+        ('Computer Lab 518', '518', 'LAB', '5th Floor, Computer Dept', 30, '30 Workstations, Projector, Dual-Boot'),
+        ('BE Project & IoT Lab', 'Project Lab', 'LAB', '5th Floor, Computer Dept', 40, 'Workbenches, Soldering & Testing Stations'),
+        ('Computer Dept Seminar Hall', 'SEM-HALL-1', 'SEMINAR_HALL', '4th Floor, Main Wing', 150, '150 Seats, Dual Projectors, PA Mics, Recording'),
+        ('Auditorium Mini Hall', 'SEM-HALL-2', 'SEMINAR_HALL', '3rd Floor, Academic Block', 220, '220 Seats, Stage Lighting, Podium Audio'),
+        ('IoT Sensor & ESP32 Kit (Set A)', 'KIT-IOT-A', 'HARDWARE_KIT', 'Project Lab Store', 5, '5x ESP32, DHT11, Ultrasonic, Relay & Breadboards'),
+        ('Raspberry Pi 4 Edge AI Kit', 'KIT-RPI-4', 'HARDWARE_KIT', 'Project Lab Store', 4, '4x RPi 4 (8GB), Pi Cam, MicroSD & Power Hats'),
+        ('Portable Projector & Wireless Mic Kit', 'KIT-AV-01', 'HARDWARE_KIT', 'Department Office', 2, 'Full-HD Projector + Dual UHF Wireless Mics')
+      ON CONFLICT (code) DO NOTHING;
+
+      CREATE TABLE IF NOT EXISTS resource_bookings (
+        id                SERIAL PRIMARY KEY,
+        resource_id       INTEGER NOT NULL REFERENCES department_resources(id) ON DELETE CASCADE,
+        booked_by_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        title             VARCHAR(200) NOT NULL,
+        purpose_type      VARCHAR(30) NOT NULL CHECK (purpose_type IN ('EXTRA_LECTURE','CLUB_EVENT','WORKSHOP','PROJECT_LAB','EXAM','MEETING')),
+        booking_date      DATE NOT NULL,
+        start_time        VARCHAR(10) NOT NULL,
+        end_time          VARCHAR(10) NOT NULL,
+        division          VARCHAR(40),
+        club_id           INTEGER REFERENCES clubs(id) ON DELETE SET NULL,
+        notes             TEXT,
+        status            VARCHAR(20) NOT NULL DEFAULT 'CONFIRMED' CHECK (status IN ('PENDING','CONFIRMED','CANCELLED')),
+        approved_by       INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        created_at        TIMESTAMPTZ DEFAULT NOW()
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_res_bookings_lookup
+        ON resource_bookings(resource_id, booking_date, status);
+      CREATE INDEX IF NOT EXISTS idx_res_bookings_date
+        ON resource_bookings(booking_date, status);
+
+      -- ─── AUTOMATED INVIGILATION & EXAM SEATING PLANNER ───────────────────────
+      CREATE TABLE IF NOT EXISTS exam_plans (
+        id            SERIAL PRIMARY KEY,
+        title         VARCHAR(200) NOT NULL,
+        exam_type     VARCHAR(30)  NOT NULL CHECK (exam_type IN ('UT1','UT2','MOCK','INSEM','ENDSEM')),
+        academic_year VARCHAR(20)  NOT NULL DEFAULT '2026-27',
+        exam_date     DATE         NOT NULL,
+        start_time    VARCHAR(10)  NOT NULL,
+        end_time      VARCHAR(10)  NOT NULL,
+        divisions     TEXT[]       NOT NULL DEFAULT '{}',
+        rooms         JSONB        NOT NULL DEFAULT '[]'::jsonb,
+        status        VARCHAR(20)  NOT NULL DEFAULT 'DRAFT' CHECK (status IN ('DRAFT','PUBLISHED')),
+        summary       JSONB        NOT NULL DEFAULT '{}'::jsonb,
+        created_by    INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        created_at    TIMESTAMPTZ  DEFAULT NOW(),
+        updated_at    TIMESTAMPTZ  DEFAULT NOW()
+      );
+
+      CREATE TABLE IF NOT EXISTS exam_seating_allocations (
+        id            SERIAL PRIMARY KEY,
+        plan_id       INTEGER NOT NULL REFERENCES exam_plans(id) ON DELETE CASCADE,
+        room_no       VARCHAR(40) NOT NULL,
+        bench_row     INTEGER NOT NULL,
+        bench_col     INTEGER NOT NULL,
+        seat_position INTEGER NOT NULL DEFAULT 1,
+        seat_label    VARCHAR(24) NOT NULL,
+        student_id    INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+        roll_no       VARCHAR(30) NOT NULL,
+        enrollment_no VARCHAR(30),
+        student_name  VARCHAR(150) NOT NULL,
+        division      VARCHAR(30) NOT NULL,
+        semester      INTEGER NOT NULL,
+        UNIQUE(plan_id, room_no, bench_row, bench_col, seat_position),
+        UNIQUE(plan_id, student_id)
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_exam_seating_plan_room
+        ON exam_seating_allocations(plan_id, room_no, bench_row, bench_col);
+
+      CREATE TABLE IF NOT EXISTS exam_invigilation_duties (
+        id                    SERIAL PRIMARY KEY,
+        plan_id               INTEGER NOT NULL REFERENCES exam_plans(id) ON DELETE CASCADE,
+        room_no               VARCHAR(40) NOT NULL,
+        faculty_id            INTEGER NOT NULL REFERENCES faculty(id) ON DELETE CASCADE,
+        duty_role             VARCHAR(30) NOT NULL DEFAULT 'INVIGILATOR' CHECK (duty_role IN ('CHIEF_INVIGILATOR','INVIGILATOR','RELIEVER')),
+        clash_checked         BOOLEAN DEFAULT TRUE,
+        historical_duty_count INTEGER NOT NULL DEFAULT 0,
+        status                VARCHAR(20) NOT NULL DEFAULT 'ASSIGNED' CHECK (status IN ('ASSIGNED','CONFIRMED','SWAPPED')),
+        UNIQUE(plan_id, faculty_id)
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_exam_invig_plan ON exam_invigilation_duties(plan_id, room_no);
     `);
 
     await client.query('COMMIT');

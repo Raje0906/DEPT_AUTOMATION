@@ -22,7 +22,9 @@ const feedbackRoutes    = require('./routes/feedback');
 const notificationRoutes = require('./routes/notifications');
 const timetableRoutes    = require('./routes/timetable');
 const attendanceRoutes   = require('./routes/attendance');
-const whatsappService   = require('./services/whatsappService');
+const bookingRoutes      = require('./routes/bookings');
+const examPlannerRoutes  = require('./routes/examPlanner');
+const whatsappService    = require('./services/whatsappService');
 
 const app = express();
 app.set('trust proxy', 1);
@@ -94,6 +96,8 @@ app.use('/api/feedback',     feedbackRoutes);
 app.use('/api/notifications', notificationRoutes);
 app.use('/api/timetable',    timetableRoutes);
 app.use('/api/attendance',   attendanceRoutes);
+app.use('/api/bookings',     bookingRoutes);
+app.use('/api/exam-planner', examPlannerRoutes);
 
 // ─── Root & Health check ─────────────────────────────────────────────────────
 app.get('/', (req, res) => {
