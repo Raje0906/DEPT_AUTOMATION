@@ -1,5 +1,9 @@
 const pool = require('../db/pool');
 const XLSX = require('xlsx');
+const ttlCache = require('./ttlCache');
+
+const REFERENCE_TTL_MS = 10 * 60 * 1000; // 10 minutes for slow-changing reference lists
+const ROSTER_TTL_MS = 5 * 60 * 1000;     // 5 minutes for student rosters
 
 const DEFAULT_SETTINGS = {
   min_threshold: 75.0,
@@ -129,138 +133,181 @@ function mapAttendancePctToTermWorkMarks(percentage, maxMarks = 5) {
 }
 
 async function getAttendanceSettings(academicYear = '2026-27', semester = 7) {
-  const res = await pool.query(
-    `SELECT * FROM attendance_settings WHERE academic_year = $1 AND semester = $2`,
-    [academicYear, Number(semester)]
-  );
-  if (res.rows.length > 0) {
-    const r = res.rows[0];
+  const key = `settings:${academicYear}:${Number(semester)}`;
+  return ttlCache.getOrSet(key, REFERENCE_TTL_MS, async () => {
+    const res = await pool.query(
+      `SELECT * FROM attendance_settings WHERE academic_year = $1 AND semester = $2`,
+      [academicYear, Number(semester)]
+    );
+    if (res.rows.length > 0) {
+      const r = res.rows[0];
+      return {
+        ...r,
+        min_threshold: Number(r.min_threshold),
+        critical_threshold: Number(r.critical_threshold),
+        high_threshold: Number(r.high_threshold),
+        edit_window_hours: Number(r.edit_window_hours),
+      };
+    }
+    return { academic_year: academicYear, semester: Number(semester), ...DEFAULT_SETTINGS };
+  });
+}
+
+async function getReferenceCatalog() {
+  return ttlCache.getOrSet('catalog:attendance', REFERENCE_TTL_MS, async () => {
+    const [subjectsRes, divisionsRes] = await Promise.all([
+      pool.query(`SELECT id, code, name, semester, subject_type FROM subjects ORDER BY semester, code`),
+      pool.query(`SELECT DISTINCT division FROM students ORDER BY division ASC`),
+    ]);
     return {
-      ...r,
-      min_threshold: Number(r.min_threshold),
-      critical_threshold: Number(r.critical_threshold),
-      high_threshold: Number(r.high_threshold),
-      edit_window_hours: Number(r.edit_window_hours),
+      subjects: subjectsRes.rows,
+      divisions: divisionsRes.rows.map(r => r.division),
     };
-  }
-  return { academic_year: academicYear, semester: Number(semester), ...DEFAULT_SETTINGS };
+  });
 }
 
 async function getRosterForSlot({ division, labBatch = 'ALL', semester = null }) {
   const normDiv = normalizeDivisionName(division);
-  const params = [normDiv];
-  let sql = `
-    SELECT s.id AS student_id, s.roll_no, s.enrollment_no, s.division, s.batch,
-           COALESCE(NULLIF(s.lab_batch, ''), 'ALL') AS lab_batch,
-           s.current_semester, s.class_year, s.mobile, u.name, u.email
-    FROM students s
-    JOIN users u ON u.id = s.user_id
-    WHERE (LOWER(TRIM(s.division)) = LOWER(TRIM($1))
-           OR LOWER(REPLACE(s.division, ' Comp ', '-')) = LOWER(REPLACE($1, ' Comp ', '-')))
-  `;
-  if (labBatch && labBatch !== 'ALL') {
-    params.push(String(labBatch).trim().toUpperCase());
-    sql += ` AND UPPER(TRIM(COALESCE(s.lab_batch, ''))) = $${params.length}`;
-  }
-  if (semester) {
-    params.push(Number(semester));
-    sql += ` AND s.current_semester = $${params.length}`;
-  }
-  sql += ` ORDER BY ${ROLL_NO_ORDER_SQL}, u.name ASC`;
-  let res = await pool.query(sql, params);
+  const normBatch = String(labBatch || 'ALL').trim().toUpperCase();
+  const cacheKey = `roster:${normDiv}:${normBatch}:${semester || 'any'}`;
 
-  // Fallback: if lab_batch hasn't been assigned to students yet, return the division roster so teachers aren't blocked
-  if (res.rows.length === 0 && labBatch && labBatch !== 'ALL') {
-    const fallbackParams = [normDiv];
-    let fallbackSql = `
+  return ttlCache.getOrSet(cacheKey, ROSTER_TTL_MS, async () => {
+    const params = [normDiv];
+    let sql = `
       SELECT s.id AS student_id, s.roll_no, s.enrollment_no, s.division, s.batch,
-             COALESCE(NULLIF(s.lab_batch, ''), 'UNASSIGNED') AS lab_batch,
+             COALESCE(NULLIF(s.lab_batch, ''), 'ALL') AS lab_batch,
              s.current_semester, s.class_year, s.mobile, u.name, u.email
       FROM students s
       JOIN users u ON u.id = s.user_id
       WHERE (LOWER(TRIM(s.division)) = LOWER(TRIM($1))
              OR LOWER(REPLACE(s.division, ' Comp ', '-')) = LOWER(REPLACE($1, ' Comp ', '-')))
-      ORDER BY ${ROLL_NO_ORDER_SQL}, u.name ASC
     `;
-    res = await pool.query(fallbackSql, fallbackParams);
-  }
+    if (normBatch && normBatch !== 'ALL') {
+      params.push(normBatch);
+      sql += ` AND UPPER(TRIM(COALESCE(s.lab_batch, ''))) = $${params.length}`;
+    }
+    if (semester) {
+      params.push(Number(semester));
+      sql += ` AND s.current_semester = $${params.length}`;
+    }
+    sql += ` ORDER BY ${ROLL_NO_ORDER_SQL}, u.name ASC`;
+    let res = await pool.query(sql, params);
 
-  return res.rows;
+    // Fallback: if lab_batch hasn't been assigned to students yet, return the division roster so teachers aren't blocked
+    if (res.rows.length === 0 && normBatch && normBatch !== 'ALL') {
+      const fallbackSql = `
+        SELECT s.id AS student_id, s.roll_no, s.enrollment_no, s.division, s.batch,
+               COALESCE(NULLIF(s.lab_batch, ''), 'UNASSIGNED') AS lab_batch,
+               s.current_semester, s.class_year, s.mobile, u.name, u.email
+        FROM students s
+        JOIN users u ON u.id = s.user_id
+        WHERE (LOWER(TRIM(s.division)) = LOWER(TRIM($1))
+               OR LOWER(REPLACE(s.division, ' Comp ', '-')) = LOWER(REPLACE($1, ' Comp ', '-')))
+        ORDER BY ${ROLL_NO_ORDER_SQL}, u.name ASC
+      `;
+      res = await pool.query(fallbackSql, [normDiv]);
+    }
+
+    return res.rows;
+  });
 }
 
 async function getFacultyTodaySchedule({ facultyId, dateStr, academicYear = '2026-27' }) {
   const targetDate = dateStr || getTodayDateString();
   const dayOfWeek = getIsoDayOfWeek(targetDate);
 
-  const holidayRes = await pool.query(
-    `SELECT id, title, applies_to_division
-     FROM academic_holidays
-     WHERE holiday_date = $1 AND academic_year = $2`,
-    [targetDate, academicYear]
-  );
+  const [holidayRes, slotsRes] = await Promise.all([
+    ttlCache.getOrSet(`holidays:${academicYear}:${targetDate}`, REFERENCE_TTL_MS, async () => {
+      const r = await pool.query(
+        `SELECT id, title, applies_to_division
+         FROM academic_holidays
+         WHERE holiday_date = $1 AND academic_year = $2`,
+        [targetDate, academicYear]
+      );
+      return r.rows;
+    }),
+    pool.query(
+      `SELECT ts.*,
+              sub.code AS subject_code,
+              sub.name AS subject_name,
+              f.employee_id AS primary_faculty_abbr,
+              u.name AS primary_faculty_name,
+              sess.id AS session_id,
+              sess.status AS session_status,
+              sess.topic_covered,
+              sess.marked_by_faculty_id,
+              sess.created_at AS session_created_at,
+              sess.updated_at AS session_updated_at
+       FROM timetable_slots ts
+       LEFT JOIN subjects sub ON sub.id = ts.subject_id
+       LEFT JOIN faculty f ON f.id = ts.faculty_id
+       LEFT JOIN users u ON u.id = f.user_id
+       LEFT JOIN attendance_sessions sess
+         ON sess.timetable_slot_id = ts.id AND sess.session_date = $2
+       WHERE ts.academic_year = $3
+         AND ts.day_of_week = $4
+         AND ts.is_active = TRUE
+         AND (ts.faculty_id = $1 OR $1 = ANY(ts.co_faculty_ids))
+       ORDER BY ts.slot_number ASC, ts.lab_batch ASC`,
+      [facultyId, targetDate, academicYear, dayOfWeek]
+    ),
+  ]);
 
-  const slotsRes = await pool.query(
-    `SELECT ts.*,
-            sub.code AS subject_code,
-            sub.name AS subject_name,
-            f.employee_id AS primary_faculty_abbr,
-            u.name AS primary_faculty_name,
-            sess.id AS session_id,
-            sess.status AS session_status,
-            sess.topic_covered,
-            sess.marked_by_faculty_id,
-            sess.created_at AS session_created_at,
-            sess.updated_at AS session_updated_at
-     FROM timetable_slots ts
-     LEFT JOIN subjects sub ON sub.id = ts.subject_id
-     LEFT JOIN faculty f ON f.id = ts.faculty_id
-     LEFT JOIN users u ON u.id = f.user_id
-     LEFT JOIN attendance_sessions sess
-       ON sess.timetable_slot_id = ts.id AND sess.session_date = $2
-     WHERE ts.academic_year = $3
-       AND ts.day_of_week = $4
-       AND ts.is_active = TRUE
-       AND (ts.faculty_id = $1 OR $1 = ANY(ts.co_faculty_ids))
-     ORDER BY ts.slot_number ASC, ts.lab_batch ASC`,
-    [facultyId, targetDate, academicYear, dayOfWeek]
-  );
-
-  // Enrich with student counts & rosters (grouped by division+lab_batch to avoid duplicate queries)
-  const rosterCache = new Map();
-  const slots = [];
+  // Fetch all needed rosters & existing session records in parallel
+  const uniqueRosterKeys = new Map();
+  const sessionIds = [];
   for (const row of slotsRes.rows) {
     const cacheKey = `${row.division}::${row.lab_batch || 'ALL'}`;
-    if (!rosterCache.has(cacheKey)) {
-      const roster = await getRosterForSlot({ division: row.division, labBatch: row.lab_batch });
-      rosterCache.set(cacheKey, roster);
+    if (!uniqueRosterKeys.has(cacheKey)) {
+      uniqueRosterKeys.set(cacheKey, { division: row.division, labBatch: row.lab_batch });
     }
-    const roster = rosterCache.get(cacheKey);
-    let existingRecords = [];
-    if (row.session_id) {
-      const recRes = await pool.query(
-        `SELECT student_id, status, remarks FROM attendance_records WHERE session_id = $1`,
-        [row.session_id]
-      );
-      existingRecords = recRes.rows;
-    }
+    if (row.session_id) sessionIds.push(row.session_id);
+  }
 
-    const holiday = holidayRes.rows.find(
+  const [rosterEntries, recordsRes] = await Promise.all([
+    Promise.all(
+      Array.from(uniqueRosterKeys.entries()).map(async ([k, opts]) => [k, await getRosterForSlot(opts)])
+    ),
+    sessionIds.length > 0
+      ? pool.query(
+          `SELECT session_id, student_id, status, remarks
+           FROM attendance_records
+           WHERE session_id = ANY($1::int[])`,
+          [sessionIds]
+        )
+      : Promise.resolve({ rows: [] }),
+  ]);
+
+  const rosterCache = new Map(rosterEntries);
+  const recordsBySession = new Map();
+  for (const rec of recordsRes.rows) {
+    if (!recordsBySession.has(rec.session_id)) recordsBySession.set(rec.session_id, []);
+    recordsBySession.get(rec.session_id).push({
+      student_id: rec.student_id,
+      status: rec.status,
+      remarks: rec.remarks,
+    });
+  }
+
+  const slots = slotsRes.rows.map((row) => {
+    const cacheKey = `${row.division}::${row.lab_batch || 'ALL'}`;
+    const roster = rosterCache.get(cacheKey) || [];
+    const holiday = holidayRes.find(
       h => h.applies_to_division === 'ALL' || normalizeDivisionName(h.applies_to_division) === normalizeDivisionName(row.division)
     );
-
-    slots.push({
+    return {
       ...row,
       holiday: holiday ? holiday.title : null,
       student_count: roster.length,
       roster_key: cacheKey,
-      existing_records: existingRecords,
-    });
-  }
+      existing_records: row.session_id ? (recordsBySession.get(row.session_id) || []) : [],
+    };
+  });
 
   return {
     date: targetDate,
     day_of_week: dayOfWeek,
-    holidays: holidayRes.rows,
+    holidays: holidayRes,
     slots,
     rosters: Object.fromEntries(rosterCache.entries()),
   };
@@ -318,13 +365,62 @@ async function rollupMonthlyAttendanceForScope(client, { academicYear, semester,
     params
   );
 
-  // Upsert per session_type ('THEORY'/'PRACTICAL') and also combined ('ALL')
+  // Bulk upsert per session_type ('THEORY'/'PRACTICAL') and combined ('ALL') using UNNEST
   const combinedMap = new Map();
-  for (const row of aggRes.rows) {
+  if (aggRes.rows.length > 0) {
+    const sIds = [];
+    const subIds = [];
+    const types = [];
+    const totals = [];
+    const attendeds = [];
+    const ods = [];
+
+    for (const row of aggRes.rows) {
+      sIds.push(row.student_id);
+      subIds.push(row.subject_id);
+      types.push(row.bucket_type);
+      totals.push(row.total_lectures);
+      attendeds.push(row.attended_lectures);
+      ods.push(row.od_medical_lectures);
+
+      const key = `${row.student_id}::${row.subject_id}`;
+      if (!combinedMap.has(key)) {
+        combinedMap.set(key, { student_id: row.student_id, subject_id: row.subject_id, total: 0, attended: 0, od: 0 });
+      }
+      const c = combinedMap.get(key);
+      c.total += row.total_lectures;
+      c.attended += row.attended_lectures;
+      c.od += row.od_medical_lectures;
+    }
+
     await client.query(
       `INSERT INTO student_monthly_attendance
-         (student_id, subject_id, month, academic_year, semester, session_type, total_lectures, attended_lectures, od_medical_lectures, source, uploaded_by, updated_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'DAILY_ROLLUP',$10,NOW())
+         (student_id, subject_id, month, academic_year, semester, session_type,
+          total_lectures, attended_lectures, od_medical_lectures, source, uploaded_by, updated_at)
+       SELECT t.student_id, t.subject_id, $3, $4, $5, t.session_type,
+              t.total_lectures, t.attended_lectures, t.od_lectures, 'DAILY_ROLLUP', $9, NOW()
+       FROM UNNEST($1::int[], $2::int[], $6::text[], $7::int[], $8::int[], $10::int[])
+         AS t(student_id, subject_id, session_type, total_lectures, attended_lectures, od_lectures)
+       ON CONFLICT (student_id, subject_id, month, academic_year, session_type)
+       DO UPDATE SET
+         total_lectures = EXCLUDED.total_lectures,
+         attended_lectures = EXCLUDED.attended_lectures,
+         od_medical_lectures = EXCLUDED.od_medical_lectures,
+         source = 'DAILY_ROLLUP',
+         uploaded_by = COALESCE(EXCLUDED.uploaded_by, student_monthly_attendance.uploaded_by),
+         updated_at = NOW()`,
+      [sIds, subIds, month, academicYear, Number(semester), types, totals, attendeds, userId, ods]
+    );
+
+    const allRows = Array.from(combinedMap.values());
+    await client.query(
+      `INSERT INTO student_monthly_attendance
+         (student_id, subject_id, month, academic_year, semester, session_type,
+          total_lectures, attended_lectures, od_medical_lectures, source, uploaded_by, updated_at)
+       SELECT t.student_id, t.subject_id, $3, $4, $5, 'ALL',
+              t.total_lectures, t.attended_lectures, t.od_lectures, 'DAILY_ROLLUP', $9, NOW()
+       FROM UNNEST($1::int[], $2::int[], $6::int[], $7::int[], $8::int[])
+         AS t(student_id, subject_id, total_lectures, attended_lectures, od_lectures)
        ON CONFLICT (student_id, subject_id, month, academic_year, session_type)
        DO UPDATE SET
          total_lectures = EXCLUDED.total_lectures,
@@ -334,43 +430,16 @@ async function rollupMonthlyAttendanceForScope(client, { academicYear, semester,
          uploaded_by = COALESCE(EXCLUDED.uploaded_by, student_monthly_attendance.uploaded_by),
          updated_at = NOW()`,
       [
-        row.student_id,
-        row.subject_id,
+        allRows.map(c => c.student_id),
+        allRows.map(c => c.subject_id),
         month,
         academicYear,
         Number(semester),
-        row.bucket_type,
-        row.total_lectures,
-        row.attended_lectures,
-        row.od_medical_lectures,
+        allRows.map(c => c.total),
+        allRows.map(c => c.attended),
+        allRows.map(c => c.od),
         userId,
       ]
-    );
-
-    const key = `${row.student_id}::${row.subject_id}`;
-    if (!combinedMap.has(key)) {
-      combinedMap.set(key, { student_id: row.student_id, subject_id: row.subject_id, total: 0, attended: 0, od: 0 });
-    }
-    const c = combinedMap.get(key);
-    c.total += row.total_lectures;
-    c.attended += row.attended_lectures;
-    c.od += row.od_medical_lectures;
-  }
-
-  for (const c of combinedMap.values()) {
-    await client.query(
-      `INSERT INTO student_monthly_attendance
-         (student_id, subject_id, month, academic_year, semester, session_type, total_lectures, attended_lectures, od_medical_lectures, source, uploaded_by, updated_at)
-       VALUES ($1,$2,$3,$4,$5,'ALL',$6,$7,$8,'DAILY_ROLLUP',$9,NOW())
-       ON CONFLICT (student_id, subject_id, month, academic_year, session_type)
-       DO UPDATE SET
-         total_lectures = EXCLUDED.total_lectures,
-         attended_lectures = EXCLUDED.attended_lectures,
-         od_medical_lectures = EXCLUDED.od_medical_lectures,
-         source = 'DAILY_ROLLUP',
-         uploaded_by = COALESCE(EXCLUDED.uploaded_by, student_monthly_attendance.uploaded_by),
-         updated_at = NOW()`,
-      [c.student_id, c.subject_id, month, academicYear, Number(semester), c.total, c.attended, c.od, userId]
     );
   }
 
@@ -482,15 +551,17 @@ async function upsertAttendanceSession(payload) {
     }
 
     if (status !== 'CANCELLED' && Array.isArray(records) && records.length > 0) {
-      for (const rec of records) {
-        await client.query(
-          `INSERT INTO attendance_records (session_id, student_id, status, remarks, updated_at)
-           VALUES ($1, $2, $3, $4, NOW())
-           ON CONFLICT (session_id, student_id)
-           DO UPDATE SET status = EXCLUDED.status, remarks = EXCLUDED.remarks, updated_at = NOW()`,
-          [sessionRow.id, rec.student_id, rec.status || 'PRESENT', rec.remarks || null]
-        );
-      }
+      const studentIds = records.map(r => Number(r.student_id));
+      const statuses = records.map(r => r.status || 'PRESENT');
+      const remarks = records.map(r => r.remarks || null);
+      await client.query(
+        `INSERT INTO attendance_records (session_id, student_id, status, remarks, updated_at)
+         SELECT $1, t.student_id, t.status, t.remarks, NOW()
+         FROM UNNEST($2::int[], $3::text[], $4::text[]) AS t(student_id, status, remarks)
+         ON CONFLICT (session_id, student_id)
+         DO UPDATE SET status = EXCLUDED.status, remarks = EXCLUDED.remarks, updated_at = NOW()`,
+        [sessionRow.id, studentIds, statuses, remarks]
+      );
     }
 
     const month = String(sessionDate).slice(0, 7);
@@ -541,33 +612,40 @@ async function importMonthlyAttendanceExcel({ buffer, academicYear = '2026-27', 
   };
 
   const client = await pool.connect();
-  let imported = 0;
+  const validRowsByStudent = new Map();
   const unmatched = [];
 
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i];
+    const enr = String(pickField(r, ['enrollmentno', 'prn', 'enrollment', 'prnno'])).trim().toUpperCase();
+    const roll = String(pickField(r, ['rollno', 'roll', 'rollnumber'])).trim().toUpperCase();
+    const total = parseInt(pickField(r, ['totallectures', 'total', 'conducted', 'totalclasses']), 10);
+    const attended = parseInt(pickField(r, ['attendedlectures', 'attended', 'present', 'attendedclasses']), 10);
+    const od = parseInt(pickField(r, ['od', 'odmedical', 'medical']), 10) || 0;
+
+    const student = (enr && byEnrollment.get(enr)) || (roll && byRoll.get(roll));
+    if (!student) {
+      unmatched.push({ row: i + 2, enrollment_no: enr, roll_no: roll });
+      continue;
+    }
+    if (Number.isNaN(total) || Number.isNaN(attended) || total < 0 || attended < 0 || attended > total) {
+      unmatched.push({ row: i + 2, enrollment_no: enr, roll_no: roll, reason: 'Invalid counts' });
+      continue;
+    }
+    validRowsByStudent.set(student.student_id, { student_id: student.student_id, total, attended, od });
+  }
+
+  const validRows = Array.from(validRowsByStudent.values());
   try {
     await client.query('BEGIN');
-    for (let i = 0; i < rows.length; i++) {
-      const r = rows[i];
-      const enr = String(pickField(r, ['enrollmentno', 'prn', 'enrollment', 'prnno'])).trim().toUpperCase();
-      const roll = String(pickField(r, ['rollno', 'roll', 'rollnumber'])).trim().toUpperCase();
-      const total = parseInt(pickField(r, ['totallectures', 'total', 'conducted', 'totalclasses']), 10);
-      const attended = parseInt(pickField(r, ['attendedlectures', 'attended', 'present', 'attendedclasses']), 10);
-      const od = parseInt(pickField(r, ['od', 'odmedical', 'medical']), 10) || 0;
-
-      const student = (enr && byEnrollment.get(enr)) || (roll && byRoll.get(roll));
-      if (!student) {
-        unmatched.push({ row: i + 2, enrollment_no: enr, roll_no: roll });
-        continue;
-      }
-      if (Number.isNaN(total) || Number.isNaN(attended) || total < 0 || attended < 0 || attended > total) {
-        unmatched.push({ row: i + 2, enrollment_no: enr, roll_no: roll, reason: 'Invalid counts' });
-        continue;
-      }
-
+    if (validRows.length > 0) {
       await client.query(
         `INSERT INTO student_monthly_attendance
-           (student_id, subject_id, month, academic_year, semester, session_type, total_lectures, attended_lectures, od_medical_lectures, source, uploaded_by, updated_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'EXCEL_IMPORT',$10,NOW())
+           (student_id, subject_id, month, academic_year, semester, session_type,
+            total_lectures, attended_lectures, od_medical_lectures, source, uploaded_by, updated_at)
+         SELECT t.student_id, $2, $3, $4, $5, $6, t.total_lectures, t.attended_lectures, t.od_lectures, 'EXCEL_IMPORT', $10, NOW()
+         FROM UNNEST($1::int[], $7::int[], $8::int[], $9::int[])
+           AS t(student_id, total_lectures, attended_lectures, od_lectures)
          ON CONFLICT (student_id, subject_id, month, academic_year, session_type)
          DO UPDATE SET
            total_lectures = EXCLUDED.total_lectures,
@@ -576,12 +654,22 @@ async function importMonthlyAttendanceExcel({ buffer, academicYear = '2026-27', 
            source = 'EXCEL_IMPORT',
            uploaded_by = EXCLUDED.uploaded_by,
            updated_at = NOW()`,
-        [student.student_id, Number(subjectId), month, academicYear, Number(semester), sessionType, total, attended, od, uploadedBy]
+        [
+          validRows.map(v => v.student_id),
+          Number(subjectId),
+          month,
+          academicYear,
+          Number(semester),
+          sessionType,
+          validRows.map(v => v.total),
+          validRows.map(v => v.attended),
+          validRows.map(v => v.od),
+          uploadedBy,
+        ]
       );
-      imported++;
     }
     await client.query('COMMIT');
-    return { imported, unmatched };
+    return { imported: validRows.length, unmatched };
   } catch (err) {
     await client.query('ROLLBACK');
     throw err;
@@ -609,7 +697,11 @@ async function syncTermWorkAttendanceMarks({ academicYear = '2026-27', semester,
     [academicYear, Number(semester), normDiv]
   );
 
-  let updatedCount = 0;
+  if (res.rows.length === 0) return { updatedCount: 0 };
+
+  const studentIds = [];
+  const subjectIds = [];
+  const marksList = [];
   for (const row of res.rows) {
     const { percentage } = calculateAttendancePercentage(
       row.attended_lectures,
@@ -617,23 +709,27 @@ async function syncTermWorkAttendanceMarks({ academicYear = '2026-27', semester,
       row.od_lectures,
       settings.include_od_in_percentage
     );
-    const marks = mapAttendancePctToTermWorkMarks(percentage, 5);
-    await pool.query(
-      `INSERT INTO student_term_work_details (student_id, subject_id, semester, academic_year, attendance_marks, entered_by, last_modified_at)
-       VALUES ($1, $2, $3, $4, $5, $6, NOW())
-       ON CONFLICT (student_id, subject_id, semester, academic_year)
-       DO UPDATE SET
-         attendance_marks = EXCLUDED.attendance_marks,
-         total_tw_marks = COALESCE(student_term_work_details.assignment_1_marks, 0)
-                        + COALESCE(student_term_work_details.assignment_2_marks, 0)
-                        + COALESCE(student_term_work_details.timely_submission_marks, 0)
-                        + EXCLUDED.attendance_marks,
-         last_modified_at = NOW()`,
-      [row.student_id, row.subject_id, Number(semester), academicYear, marks, facultyId]
-    );
-    updatedCount++;
+    studentIds.push(row.student_id);
+    subjectIds.push(row.subject_id);
+    marksList.push(mapAttendancePctToTermWorkMarks(percentage, 5));
   }
-  return { updatedCount };
+
+  await pool.query(
+    `INSERT INTO student_term_work_details (student_id, subject_id, semester, academic_year, attendance_marks, entered_by, last_modified_at)
+     SELECT t.student_id, t.subject_id, $3, $4, t.attendance_marks, $6, NOW()
+     FROM UNNEST($1::int[], $2::int[], $5::numeric[]) AS t(student_id, subject_id, attendance_marks)
+     ON CONFLICT (student_id, subject_id, semester, academic_year)
+     DO UPDATE SET
+       attendance_marks = EXCLUDED.attendance_marks,
+       total_tw_marks = COALESCE(student_term_work_details.assignment_1_marks, 0)
+                      + COALESCE(student_term_work_details.assignment_2_marks, 0)
+                      + COALESCE(student_term_work_details.timely_submission_marks, 0)
+                      + EXCLUDED.attendance_marks,
+       last_modified_at = NOW()`,
+    [studentIds, subjectIds, Number(semester), academicYear, marksList, facultyId]
+  );
+
+  return { updatedCount: res.rows.length };
 }
 
 module.exports = {
@@ -647,6 +743,7 @@ module.exports = {
   classifyDefaulterTier,
   mapAttendancePctToTermWorkMarks,
   getAttendanceSettings,
+  getReferenceCatalog,
   getRosterForSlot,
   getFacultyTodaySchedule,
   rollupMonthlyAttendanceForScope,

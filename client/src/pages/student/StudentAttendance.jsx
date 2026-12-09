@@ -2,6 +2,8 @@ import React, { useState, useEffect, useCallback } from 'react';
 import toast from 'react-hot-toast';
 import jsPDF from 'jspdf';
 import api from '../../api/axios';
+import { useAuth } from '../../contexts/AuthContext';
+import { cacheStudentAttendance, getCachedStudentAttendance } from '../../utils/offlineAttendanceQueue';
 
 function getTodayStr() {
   const now = new Date();
@@ -9,6 +11,7 @@ function getTodayStr() {
 }
 
 export default function StudentAttendance() {
+  const { user } = useAuth();
   const [activeTab, setActiveTab] = useState('today'); // 'today' | 'daily' | 'subjects' | 'leaves'
   const [selectedDate, setSelectedDate] = useState(getTodayStr());
   const [selectedMonth, setSelectedMonth] = useState(getTodayStr().slice(0, 7));
@@ -28,7 +31,16 @@ export default function StudentAttendance() {
   });
 
   const loadAll = useCallback(async () => {
-    setLoading(true);
+    const cached = getCachedStudentAttendance(user?.id, selectedDate, selectedMonth);
+    if (cached) {
+      setTodayData(cached.todayData);
+      setDailyRecords(cached.dailyRecords || []);
+      setSummary(cached.summary);
+      setDefaulterData(cached.defaulterData || { audits: [], leaves: [] });
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     try {
       const [todayRes, dailyRes, sumRes, defRes] = await Promise.all([
         api.get(`/attendance/student/today?date=${selectedDate}`),
@@ -36,16 +48,25 @@ export default function StudentAttendance() {
         api.get('/attendance/student/summary'),
         api.get('/attendance/student/defaulter-status'),
       ]);
-      setTodayData(todayRes.data);
-      setDailyRecords(dailyRes.data.records || []);
-      setSummary(sumRes.data);
-      setDefaulterData(defRes.data);
+      const fresh = {
+        todayData: todayRes.data,
+        dailyRecords: dailyRes.data.records || [],
+        summary: sumRes.data,
+        defaulterData: defRes.data,
+      };
+      setTodayData(fresh.todayData);
+      setDailyRecords(fresh.dailyRecords);
+      setSummary(fresh.summary);
+      setDefaulterData(fresh.defaulterData);
+      cacheStudentAttendance(user?.id, selectedDate, selectedMonth, fresh);
     } catch (err) {
-      toast.error(err.response?.data?.error || 'Failed to load attendance data');
+      if (!cached) {
+        toast.error(err.response?.data?.error || 'Failed to load attendance data');
+      }
     } finally {
       setLoading(false);
     }
-  }, [selectedDate, selectedMonth]);
+  }, [user?.id, selectedDate, selectedMonth]);
 
   useEffect(() => {
     loadAll();
