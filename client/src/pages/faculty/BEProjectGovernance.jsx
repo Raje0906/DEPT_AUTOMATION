@@ -1,8 +1,10 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, lazy, Suspense } from 'react';
 import { createPortal } from 'react-dom';
 import api from '../../api/axios';
 import toast from 'react-hot-toast';
 import { useAuth } from '../../contexts/AuthContext';
+
+const BEProjectSchedule = lazy(() => import('./BEProjectSchedule'));
 
 const Icons = {
   search: (
@@ -79,6 +81,11 @@ const Icons = {
     <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
       <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m2.25 0H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z" />
     </svg>
+  ),
+  calendar: (
+    <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 012.25-2.25h13.5A2.25 2.25 0 0121 7.5v11.25m-18 0A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75m-18 0v-7.5A2.25 2.25 0 015.25 9h13.5A2.25 2.25 0 0121 11.25v7.5" />
+    </svg>
   )
 };
 
@@ -88,7 +95,7 @@ export default function BEProjectGovernance() {
   const isCoordinator = user?.role === 'faculty' && user?.is_project_coordinator;
 
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState('overview'); // 'overview' | 'groups' | 'stages' | 'governance'
+  const [activeTab, setActiveTab] = useState('overview'); // 'overview' | 'groups' | 'schedule' | 'stages' | 'governance'
   const [academicYear, setAcademicYear] = useState('2026-27');
 
   // Backend state
@@ -599,10 +606,6 @@ export default function BEProjectGovernance() {
 
     if (nextIsGuide === originalIsGuide) {
       toast.success('Reverted guide designation to database value');
-    } else {
-      toast.success(nextIsGuide ? 'Staged: Faculty designated as Guide' : 'Staged: Faculty removed from Guides', {
-        icon: '⚡',
-      });
     }
   };
 
@@ -627,7 +630,7 @@ export default function BEProjectGovernance() {
       return { ...prev, guideDesignations: updated };
     });
 
-    toast.success(`Staged ${eligible.length} eligible faculty as Guides`, { icon: '⚡' });
+    toast.success(`${eligible.length} eligible faculty designated as Guides`);
   };
 
   const handleAssignGuide = (e) => {
@@ -659,9 +662,8 @@ export default function BEProjectGovernance() {
     setGuideModalSearch('');
     toast.success(
       newGuideId
-        ? `Staged guide "${guideName}" for ${guideModalGroup.group_code}`
-        : `Staged guide unassignment for ${guideModalGroup.group_code}`,
-      { icon: '⚡' }
+        ? `Guide "${guideName}" selected for ${guideModalGroup.group_code}`
+        : `Guide unassigned for ${guideModalGroup.group_code}`
     );
   };
 
@@ -739,9 +741,8 @@ export default function BEProjectGovernance() {
     setPanelModal(false);
     toast.success(
       panelMemberIds.length === 0
-        ? 'Staged: Panel mentors unassigned'
-        : `Staged: ${panelMemberIds.length} mentor(s) assigned`,
-      { icon: '⚡' }
+        ? 'Panel mentors unassigned'
+        : `${panelMemberIds.length} mentor(s) selected`
     );
   };
 
@@ -750,6 +751,18 @@ export default function BEProjectGovernance() {
     const stageId = Number(panelMatrixStageId);
     const groupId = Number(group.id);
     const key = `${stageId}_${groupId}`;
+
+    const existingMentors = baseGroupPanelistsMap[groupId] || [];
+    const submittedMentors = existingMentors.filter(
+      (m) => m.eval_status === 'SUBMITTED' || m.eval_status === 'LOCKED'
+    );
+    if (submittedMentors.length > 0) {
+      const names = submittedMentors.map((m) => m.name).join(', ');
+      const ok = window.confirm(
+        `${names} already submitted an evaluation for ${group.group_code} in this stage. Unassigning will remove their assignment and submitted marks when you apply changes. Continue?`
+      );
+      if (!ok) return;
+    }
 
     setPendingChanges((prev) => ({
       ...prev,
@@ -763,7 +776,7 @@ export default function BEProjectGovernance() {
         },
       },
     }));
-    toast.success(`Staged: Mentors unassigned for ${group.group_code}`, { icon: '⚡' });
+    toast.success(`Mentors unassigned for ${group.group_code}`);
   };
 
   const handleRangeAssignPanels = (e) => {
@@ -813,7 +826,7 @@ export default function BEProjectGovernance() {
     });
 
     setRangeAssignModal(false);
-    toast.success(`Staged panel mentors for ${selectedGroupsToAssign.length} groups`, { icon: '⚡' });
+    toast.success(`Panel mentors updated for ${selectedGroupsToAssign.length} groups`);
   };
 
   const revertGuideDesignation = (facultyId) => {
@@ -1847,70 +1860,6 @@ export default function BEProjectGovernance() {
         </div>
       </div>
 
-      {/* Staged Changes Notification Banner */}
-      {hasPendingChanges && (
-        <div className="bg-amber-50/90 border border-amber-300/80 rounded-xl p-4 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-3 animate-fade-in">
-          <div className="flex items-center gap-3">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-amber-700 text-lg font-bold border border-amber-400/30">
-              ⚡
-            </span>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="font-bold text-sm text-amber-950">
-                  {totalPendingCount} Staged Change{totalPendingCount > 1 ? 's' : ''} Pending Database Update
-                </span>
-                <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded bg-amber-200/70 text-amber-900 border border-amber-400/40">
-                  Unsaved Local Draft
-                </span>
-              </div>
-              <p className="text-xs text-amber-800 mt-0.5">
-                Changes are previewed live below across all tables. Click <strong>Apply Changes to Database</strong> to commit them altogether.
-              </p>
-            </div>
-          </div>
-          <div className="flex items-center gap-2 shrink-0 self-end md:self-auto">
-            <button
-              type="button"
-              onClick={() => setShowChangesModal(true)}
-              className="px-3 py-1.5 text-xs font-semibold rounded-md text-amber-900 hover:bg-amber-100 border border-amber-300 transition-colors"
-            >
-              Review ({totalPendingCount})
-            </button>
-            <button
-              type="button"
-              onClick={handleDiscardAllChanges}
-              disabled={applyingBatch}
-              className="px-3 py-1.5 text-xs font-semibold rounded-md text-rose-700 hover:bg-rose-50 border border-rose-200 transition-colors"
-            >
-              Discard All
-            </button>
-            <button
-              type="button"
-              onClick={handleApplyAllChanges}
-              disabled={applyingBatch}
-              className="px-4 py-1.5 text-xs font-bold rounded-md bg-emerald-700 hover:bg-emerald-800 text-white shadow-xs transition-colors flex items-center gap-1.5 disabled:opacity-50"
-            >
-              {applyingBatch ? (
-                <>
-                  <svg className="animate-spin h-3.5 w-3.5 text-white" viewBox="0 0 24 24" fill="none">
-                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path>
-                  </svg>
-                  <span>Saving...</span>
-                </>
-              ) : (
-                <>
-                  <span>Apply Changes to Database</span>
-                  <span className="bg-emerald-800 px-1.5 py-0.2 rounded text-[11px] font-mono">
-                    {totalPendingCount}
-                  </span>
-                </>
-              )}
-            </button>
-          </div>
-        </div>
-      )}
-
       {/* Tabs Navigation */}
       <div className="flex items-center gap-2 border-b border-rule pb-3 overflow-x-auto">
         <button
@@ -1942,6 +1891,18 @@ export default function BEProjectGovernance() {
           >
             {groups.length}
           </span>
+        </button>
+        <button
+          type="button"
+          id="tab-be-schedule-presentation"
+          onClick={() => setActiveTab('schedule')}
+          className={`inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-sm border transition-all whitespace-nowrap ${activeTab === 'schedule'
+            ? 'bg-navy text-white border-navy shadow-xs'
+            : 'bg-white text-slate-700 border-rule hover:bg-slate-50 hover:text-ink shadow-2xs'
+            }`}
+        >
+          {Icons.calendar}
+          <span>Schedule Presentation</span>
         </button>
         <button
           type="button"
@@ -2108,7 +2069,7 @@ export default function BEProjectGovernance() {
                     <th>Designation</th>
                     <th>Role &amp; Status</th>
                     <th className="text-center !text-center">Guided Groups</th>
-                    <th className="text-right">Guide Assignment Action</th>
+                    <th className="text-right !text-right whitespace-nowrap">Guide Assignment Action</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -2149,37 +2110,18 @@ export default function BEProjectGovernance() {
                                   <span>Eligible Faculty</span>
                                 </span>
                               )}
-                              {fac._isDesignationStaged && (
-                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-300">
-                                  ⚡ Staged
-                                </span>
-                              )}
                             </div>
                           </td>
                           <td className="text-center !text-center font-mono font-bold text-navy">
                             {fac.guided_groups}
                           </td>
-                          <td className="text-right">
-                            {fac._isDesignationStaged ? (
-                              <div className="flex items-center justify-end gap-1.5">
-                                <span className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-bold rounded-md bg-amber-50 text-amber-900 border border-amber-300">
-                                  ⚡ {fac.is_designated_guide ? 'Staged as Guide' : 'Staged: Non-Guide'}
-                                </span>
-                                <button
-                                  type="button"
-                                  onClick={() => revertGuideDesignation(fac.faculty_id)}
-                                  className="px-2 py-1 text-xs font-semibold text-slate-700 hover:text-rose-700 hover:bg-rose-50 rounded border border-slate-300 hover:border-rose-300 transition-colors"
-                                  title="Revert to database value"
-                                >
-                                  Undo
-                                </button>
-                              </div>
-                            ) : isMentor ? (
+                          <td className="text-right !text-right whitespace-nowrap">
+                            {isMentor ? (
                               <span
-                                className="inline-flex items-center justify-center px-3.5 py-1.5 rounded-md text-xs font-bold italic bg-purple-100/80 text-purple-800 border border-purple-300 shadow-2xs"
-                                title="Faculty is assigned as a Panel Mentor"
+                                className="inline-flex items-center justify-center px-3 py-1.5 rounded-md text-xs font-bold bg-purple-100 text-purple-900 border border-purple-300 shadow-2xs opacity-50 cursor-not-allowed"
+                                title="Faculty is assigned as an Active Mentor"
                               >
-                                Panel Mentor
+                                Active Mentor
                               </span>
                             ) : isGuide ? (
                               <button
@@ -2193,7 +2135,7 @@ export default function BEProjectGovernance() {
                                 title={
                                   Number(fac.guided_groups) > 0
                                     ? `Guiding ${fac.guided_groups} group(s). Reassign them first to remove guide status.`
-                                    : 'Click to stage removing guide designation'
+                                    : 'Click to remove guide designation'
                                 }
                               >
                                 {Number(fac.guided_groups) > 0 ? 'Active Guide' : 'Designated Guide'}
@@ -2636,11 +2578,6 @@ export default function BEProjectGovernance() {
                                 <div className="space-y-1">
                                   <div className="flex items-center gap-1.5 flex-wrap">
                                     <span className="font-bold text-emerald-800 text-xs">{g.guide_name}</span>
-                                    {g._isGuideStaged && (
-                                      <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-300">
-                                        ⚡ Staged
-                                      </span>
-                                    )}
                                   </div>
                                   <div className="flex items-center gap-1.5">
                                     <button
@@ -2655,33 +2592,12 @@ export default function BEProjectGovernance() {
                                     >
                                       Change Guide
                                     </button>
-                                    {g._isGuideStaged && (
-                                      <>
-                                        <span className="text-slate-300">·</span>
-                                        <button
-                                          type="button"
-                                          onClick={(e) => {
-                                            e.stopPropagation();
-                                            revertGroupGuide(g.id);
-                                          }}
-                                          className="text-[10px] font-semibold text-amber-800 hover:text-amber-950 underline"
-                                          title="Revert to database guide"
-                                        >
-                                          Undo
-                                        </button>
-                                      </>
-                                    )}
                                   </div>
                                 </div>
                               ) : (
                                 <div className="space-y-1">
                                   <div className="flex items-center gap-1.5">
                                     <span className="text-draft text-[11px] italic font-mono block">No guide assigned</span>
-                                    {g._isGuideStaged && (
-                                      <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-300">
-                                        ⚡ Staged
-                                      </span>
-                                    )}
                                   </div>
                                   <div className="flex items-center gap-1.5">
                                     <button
@@ -2696,19 +2612,6 @@ export default function BEProjectGovernance() {
                                     >
                                       + Assign Guide
                                     </button>
-                                    {g._isGuideStaged && (
-                                      <button
-                                        type="button"
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          revertGroupGuide(g.id);
-                                        }}
-                                        className="text-[10px] font-semibold text-amber-800 hover:text-amber-950 underline ml-1"
-                                        title="Revert to database guide"
-                                      >
-                                        Undo
-                                      </button>
-                                    )}
                                   </div>
                                 </div>
                               )}
@@ -2722,7 +2625,6 @@ export default function BEProjectGovernance() {
                                     Number(p.faculty_id) !== Number(g.guide_faculty_id) &&
                                     (!g.guide_name || (p.name || '').trim().toLowerCase() !== g.guide_name.trim().toLowerCase())
                                 );
-                                const isPanelStaged = Boolean(pendingChanges.panelAssignments[`${panelMatrixStageId}_${g.id}`]);
 
                                 return groupPanelists.length > 0 ? (
                                   <div className="space-y-1">
@@ -2736,11 +2638,6 @@ export default function BEProjectGovernance() {
                                             {p.name}
                                           </span>
                                         ))}
-                                        {isPanelStaged && (
-                                          <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-300">
-                                            ⚡ Staged
-                                          </span>
-                                        )}
                                       </div>
                                     </div>
                                     <div className="flex items-center gap-2 pt-0.5">
@@ -2768,33 +2665,12 @@ export default function BEProjectGovernance() {
                                       >
                                         Unassign
                                       </button>
-                                      {isPanelStaged && (
-                                        <>
-                                          <span className="text-slate-300">·</span>
-                                          <button
-                                            type="button"
-                                            onClick={(e) => {
-                                              e.stopPropagation();
-                                              revertPanelAssignment(`${panelMatrixStageId}_${g.id}`);
-                                            }}
-                                            className="text-[10px] font-semibold text-amber-800 hover:text-amber-950 underline"
-                                            title="Revert to database mentors"
-                                          >
-                                            Undo
-                                          </button>
-                                        </>
-                                      )}
                                     </div>
                                   </div>
                                 ) : (
                                   <div className="space-y-1">
                                     <div className="flex items-center gap-1.5">
                                       <span className="text-draft text-[11px] italic font-mono block">No mentors assigned</span>
-                                      {isPanelStaged && (
-                                        <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-300">
-                                          ⚡ Staged
-                                        </span>
-                                      )}
                                     </div>
                                     <div className="flex items-center gap-1.5">
                                       <button
@@ -2810,19 +2686,6 @@ export default function BEProjectGovernance() {
                                       >
                                         + Assign Mentors
                                       </button>
-                                      {isPanelStaged && (
-                                        <button
-                                          type="button"
-                                          onClick={(e) => {
-                                            e.stopPropagation();
-                                            revertPanelAssignment(`${panelMatrixStageId}_${g.id}`);
-                                          }}
-                                          className="text-[10px] font-semibold text-amber-800 hover:text-amber-950 underline ml-1"
-                                          title="Revert to database mentors"
-                                        >
-                                          Undo
-                                        </button>
-                                      )}
                                     </div>
                                   </div>
                                 );
@@ -3069,6 +2932,19 @@ export default function BEProjectGovernance() {
             </div>
           </div>
         </div>
+      )}
+
+      {/* TAB: SCHEDULE PRESENTATION */}
+      {activeTab === 'schedule' && (
+        <Suspense
+          fallback={
+            <div className="py-12 text-center text-xs text-slate-500 font-medium">
+              Loading Schedule Presentation...
+            </div>
+          }
+        >
+          <BEProjectSchedule embedded academicYearProp={academicYear} />
+        </Suspense>
       )}
 
       {/* TAB 3: STAGES */}
@@ -4612,75 +4488,40 @@ export default function BEProjectGovernance() {
 
       {/* FLOATING ACTION BAR FOR STAGED CHANGES */}
       {hasPendingChanges && (
-        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 w-[92%] max-w-4xl bg-slate-900/95 text-white backdrop-blur-md rounded-2xl shadow-2xl border border-slate-700/60 p-3.5 px-5 flex flex-wrap items-center justify-between gap-3 animate-fade-in">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-amber-500/20 text-amber-400 border border-amber-500/30 flex items-center justify-center font-bold text-xl shrink-0">
-              ⚡
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="font-bold text-sm tracking-wide text-white">
-                  {totalPendingCount} Staged Change{totalPendingCount > 1 ? 's' : ''} Ready
-                </span>
-                <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-300 border border-amber-400/30">
-                  Unsaved Draft
-                </span>
-              </div>
-              <div className="flex items-center gap-2 text-xs text-slate-300 mt-0.5 flex-wrap">
-                {pendingGuideCount > 0 && (
-                  <span className="inline-flex items-center gap-1 bg-slate-800 px-2 py-0.5 rounded text-[11px] border border-slate-700">
-                    <span className="text-amber-400 font-bold">{pendingGuideCount}</span> Guide Designation{pendingGuideCount > 1 ? 's' : ''}
-                  </span>
-                )}
-                {pendingGroupGuideCount > 0 && (
-                  <span className="inline-flex items-center gap-1 bg-slate-800 px-2 py-0.5 rounded text-[11px] border border-slate-700">
-                    <span className="text-blue-400 font-bold">{pendingGroupGuideCount}</span> Group Guide{pendingGroupGuideCount > 1 ? 's' : ''}
-                  </span>
-                )}
-                {pendingPanelCount > 0 && (
-                  <span className="inline-flex items-center gap-1 bg-slate-800 px-2 py-0.5 rounded text-[11px] border border-slate-700">
-                    <span className="text-purple-400 font-bold">{pendingPanelCount}</span> Mentor Assignment{pendingPanelCount > 1 ? 's' : ''}
-                  </span>
-                )}
-              </div>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2.5 shrink-0 ml-auto">
-            <button
-              type="button"
-              onClick={() => setShowChangesModal(true)}
-              className="px-3.5 py-2 text-xs font-semibold rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition-colors flex items-center gap-1.5"
-            >
-              <span>Review Changes</span>
-              <span className="bg-slate-700 text-amber-300 px-1.5 py-0.5 rounded font-mono text-[10px]">
-                {totalPendingCount}
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={handleDiscardAllChanges}
-              disabled={applyingBatch}
-              className="px-3 py-2 text-xs font-semibold rounded-lg text-rose-300 hover:bg-rose-950/40 hover:text-rose-200 border border-rose-800/60 transition-colors"
-            >
-              Discard All
-            </button>
-            <button
-              type="button"
-              onClick={handleApplyAllChanges}
-              disabled={applyingBatch}
-              className="px-5 py-2 text-xs font-bold rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-900/30 flex items-center gap-1.5 transition-all disabled:opacity-50"
-            >
-              {applyingBatch ? (
-                <>
-                  <span className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin inline-block" />
-                  <span>Saving to Database...</span>
-                </>
-              ) : (
-                <span>✓ Apply Changes to Database</span>
-              )}
-            </button>
-          </div>
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 bg-slate-900/95 text-white backdrop-blur-md rounded-xl shadow-2xl border border-slate-700/60 p-2.5 px-3.5 flex flex-wrap items-center justify-center gap-2.5 animate-fade-in">
+          <button
+            type="button"
+            onClick={() => setShowChangesModal(true)}
+            className="px-3.5 py-2 text-xs font-semibold rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition-colors flex items-center gap-1.5"
+          >
+            <span>Review Changes</span>
+            <span className="bg-slate-700 text-amber-300 px-1.5 py-0.5 rounded font-mono text-[10px]">
+              {totalPendingCount}
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={handleDiscardAllChanges}
+            disabled={applyingBatch}
+            className="px-3.5 py-2 text-xs font-semibold rounded-lg text-rose-300 hover:bg-rose-950/40 hover:text-rose-200 border border-rose-800/60 transition-colors"
+          >
+            Discard All
+          </button>
+          <button
+            type="button"
+            onClick={handleApplyAllChanges}
+            disabled={applyingBatch}
+            className="px-4 py-2 text-xs font-bold rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-900/30 flex items-center gap-1.5 transition-all disabled:opacity-50"
+          >
+            {applyingBatch ? (
+              <>
+                <span className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin inline-block" />
+                <span>Saving...</span>
+              </>
+            ) : (
+              <span>Apply Changes</span>
+            )}
+          </button>
         </div>
       )}
 

@@ -33,10 +33,13 @@ if (!process.env.JWT_SECRET) {
   process.exit(1);
 }
 
-const allowedOrigins = (process.env.CLIENT_URL || '')
-  .split(',')
-  .map(u => u.trim().replace(/\/+$/, ''))
-  .filter(u => u && u !== '*');
+const allowedOrigins = Array.from(new Set([
+  'https://dept-automation.vercel.app',
+  ...(process.env.CLIENT_URL || '')
+    .split(',')
+    .map(u => u.trim().replace(/\/+$/, ''))
+    .filter(u => u && u !== '*'),
+]));
 
 // ─── Security & parsing ───────────────────────────────────────────────────────
 app.use(helmet({

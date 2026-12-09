@@ -28,6 +28,7 @@ const MarksEntry = lazy(() => import('./pages/faculty/MarksEntry'))
 const ClassReports = lazy(() => import('./pages/faculty/ClassReports'))
 const ProjectEval = lazy(() => import('./pages/faculty/ProjectEval'))
 const BEProjectGovernance = lazy(() => import('./pages/faculty/BEProjectGovernance'))
+const BEProjectSchedule = lazy(() => import('./pages/faculty/BEProjectSchedule'))
 const Magazines = lazy(() => import('./pages/faculty/Magazines'))
 const CreateMagazineForm = lazy(() => import('./pages/faculty/magazine/CreateMagazineForm'))
 const MagazineEditor = lazy(() => import('./pages/faculty/magazine/MagazineEditor'))
@@ -143,7 +144,9 @@ export default function App() {
             <Route path="/faculty/reports" element={<FacultyLayout><ClassReports /></FacultyLayout>} />
             <Route path="/faculty/project-eval" element={<FacultyLayout><ProjectEval /></FacultyLayout>} />
             <Route path="/faculty/project-coordination" element={<FacultyLayout><BEProjectGovernance /></FacultyLayout>} />
+            <Route path="/faculty/project-coordination/schedule" element={<FacultyLayout><BEProjectSchedule /></FacultyLayout>} />
             <Route path="/hod/project-governance" element={<Navigate to="/hod/projects" replace />} />
+            <Route path="/hod/projects/schedule" element={<HODLayout><BEProjectSchedule /></HODLayout>} />
             <Route path="/faculty/magazines" element={<FacultyLayout><Magazines /></FacultyLayout>} />
             <Route path="/faculty/magazines/create" element={<MagazineCreatorLayout><CreateMagazineForm /></MagazineCreatorLayout>} />
             <Route path="/faculty/magazines/editor/:id" element={<MagazineEditor />} />
