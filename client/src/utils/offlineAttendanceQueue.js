@@ -1,5 +1,6 @@
 const QUEUE_STORAGE_KEY = 'wadia_attendance_offline_queue_v1';
 const CACHE_STORAGE_PREFIX = 'wadia_attendance_today_cache_v1_';
+const STUDENT_CACHE_PREFIX = 'wadia_student_attendance_cache_v1_';
 
 export function generateClientUid() {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -90,4 +91,40 @@ export function sortByRollNo(list = []) {
   return [...list].sort((a, b) =>
     String(a?.roll_no || '').localeCompare(String(b?.roll_no || ''), undefined, { numeric: true, sensitivity: 'base' })
   );
+}
+
+export function cacheStudentAttendance(userId, dateStr, month, payload) {
+  try {
+    if (!userId) return;
+    localStorage.setItem(`${STUDENT_CACHE_PREFIX}${userId}_${dateStr}_${month}`, JSON.stringify({
+      cached_at: new Date().toISOString(),
+      payload,
+    }));
+  } catch {
+    // Ignore quota errors
+  }
+}
+
+export function getCachedStudentAttendance(userId, dateStr, month) {
+  try {
+    if (!userId) return null;
+    const raw = localStorage.getItem(`${STUDENT_CACHE_PREFIX}${userId}_${dateStr}_${month}`);
+    if (!raw) return null;
+    return JSON.parse(raw)?.payload || null;
+  } catch {
+    return null;
+  }
+}
+
+export function clearAllAttendanceCaches() {
+  try {
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const key = localStorage.key(i);
+      if (key && (key.startsWith(CACHE_STORAGE_PREFIX) || key.startsWith(STUDENT_CACHE_PREFIX))) {
+        localStorage.removeItem(key);
+      }
+    }
+  } catch {
+    // Ignore storage errors
+  }
 }
