@@ -21,6 +21,12 @@ const {
 } = require('../services/attendanceService');
 const { runDefaulterAudit } = require('../services/attendanceAgent');
 const { notifyDefaulterStudents } = require('../services/attendanceNotificationService');
+const {
+  findFreeFacultyForSlot,
+  createProxyRequest,
+  respondToProxyRequest,
+  getProxyRequestsForFaculty,
+} = require('../services/proxyService');
 
 const router = express.Router();
 const upload = multer({
@@ -62,6 +68,21 @@ const leaveSchema = z.object({
   reason: z.string().trim().min(3).max(1000),
   proof_url: z.string().max(500).default(''),
   academic_year: z.string().trim().min(4).max(20).default('2026-27'),
+});
+
+const proxyRequestSchema = z.object({
+  timetable_slot_id: z.coerce.number().int().positive(),
+  target_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  target_faculty_id: z.coerce.number().int().positive().optional().nullable(),
+  candidate_faculty_ids: z.array(z.coerce.number().int().positive()).default([]),
+  request_mode: z.enum(['PROXY', 'SWAP']).default('PROXY'),
+  swap_slot_id: z.coerce.number().int().positive().optional().nullable(),
+  swap_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(),
+  reason: z.string().trim().min(2).max(200).default('Absent / On Duty'),
+});
+
+const proxyRespondSchema = z.object({
+  action: z.enum(['ACCEPTED', 'DECLINED', 'CANCELLED']),
 });
 
 router.use(verifyToken);
@@ -1039,6 +1060,99 @@ router.put('/student/undertaking/:auditId/acknowledge', requireRole('student'), 
   } catch (err) {
     console.error('[Attendance] Acknowledge undertaking error:', err.message);
     res.status(500).json({ error: 'Failed to sign undertaking' });
+  }
+});
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// 6. SMART LECTURE SWAP & PROXY FINDER
+// ═══════════════════════════════════════════════════════════════════════════════
+
+// GET /api/attendance/proxy/free-faculty?slot_id=...&date=YYYY-MM-DD
+router.get('/proxy/free-faculty', requireRole('faculty', 'hod'), async (req, res) => {
+  try {
+    const slotId = Number(req.query.slot_id);
+    const targetDate = req.query.date || getTodayDateString();
+    const academicYear = req.query.academic_year || '2026-27';
+    if (!slotId) return res.status(400).json({ error: 'slot_id is required' });
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(targetDate)) {
+      return res.status(400).json({ error: 'Invalid date format (YYYY-MM-DD expected)' });
+    }
+
+    const result = await findFreeFacultyForSlot({
+      slotId,
+      targetDate,
+      academicYear,
+      requesterFacultyId: req.user.faculty_id,
+    });
+    res.json(result);
+  } catch (err) {
+    console.error('[Proxy] Free faculty lookup error:', err.message);
+    res.status(err.status || 500).json({ error: err.message || 'Failed to find available faculty' });
+  }
+});
+
+// GET /api/attendance/proxy/requests?date=YYYY-MM-DD
+router.get('/proxy/requests', requireRole('faculty', 'hod'), async (req, res) => {
+  try {
+    const facultyId = req.query.faculty_id && req.user.role === 'hod'
+      ? Number(req.query.faculty_id)
+      : req.user.faculty_id;
+    if (!facultyId) return res.json({ incoming: [], outgoing: [] });
+
+    const data = await getProxyRequestsForFaculty({
+      facultyId,
+      dateStr: req.query.date || null,
+    });
+    res.json(data);
+  } catch (err) {
+    console.error('[Proxy] Fetch requests error:', err.message);
+    res.status(500).json({ error: 'Failed to load proxy requests' });
+  }
+});
+
+// POST /api/attendance/proxy/requests
+router.post('/proxy/requests', requireRole('faculty', 'hod'), validateBody(proxyRequestSchema), async (req, res) => {
+  try {
+    const requesterFacultyId = req.user.faculty_id;
+    if (!requesterFacultyId) {
+      return res.status(403).json({ error: 'Faculty profile required to request proxy' });
+    }
+    const created = await createProxyRequest({
+      timetableSlotId: req.body.timetable_slot_id,
+      targetDate: req.body.target_date,
+      requestedByFacultyId: requesterFacultyId,
+      targetFacultyId: req.body.target_faculty_id,
+      candidateFacultyIds: req.body.candidate_faculty_ids,
+      requestMode: req.body.request_mode,
+      swapSlotId: req.body.swap_slot_id,
+      swapDate: req.body.swap_date,
+      reason: req.body.reason,
+      isHod: req.user.role === 'hod',
+    });
+    res.json({ success: true, request: created });
+  } catch (err) {
+    console.error('[Proxy] Create request error:', err.message);
+    res.status(err.status || 500).json({ error: err.message || 'Failed to create proxy request' });
+  }
+});
+
+// POST /api/attendance/proxy/requests/:id/respond
+router.post('/proxy/requests/:id/respond', requireRole('faculty', 'hod'), validateIntParam('id'), validateBody(proxyRespondSchema), async (req, res) => {
+  try {
+    const facultyId = req.user.faculty_id;
+    if (!facultyId) {
+      return res.status(403).json({ error: 'Faculty profile required to respond to proxy' });
+    }
+    const updated = await respondToProxyRequest({
+      requestId: req.params.id,
+      facultyId,
+      action: req.body.action,
+      isHod: req.user.role === 'hod',
+    });
+    res.json({ success: true, request: updated });
+  } catch (err) {
+    console.error('[Proxy] Respond error:', err.message);
+    res.status(err.status || 500).json({ error: err.message || 'Failed to update proxy request' });
   }
 });
 

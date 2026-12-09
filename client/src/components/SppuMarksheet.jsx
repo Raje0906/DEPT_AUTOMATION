@@ -56,8 +56,8 @@ export default function SppuMarksheet({ student, subjects = [], semester = 5, ac
     };
   });
 
-  // Ensure total credits displays 22 as required
-  const displayTotalCredits = totalCredits > 0 ? totalCredits : 22;
+  // Fallback to 21 credits for TE Sem 5 SPPU pattern if subjects list is empty
+  const displayTotalCredits = totalCredits > 0 ? totalCredits : 21;
   const computedSgpa = sgpa !== null && sgpa !== undefined
     ? Number(sgpa).toFixed(2)
     : (displayTotalCredits > 0 ? (totalCreditPoints / displayTotalCredits).toFixed(2) : '0.00');

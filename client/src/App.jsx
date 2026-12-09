@@ -21,6 +21,7 @@ const StudentMagazine = lazy(() => import('./pages/student/StudentMagazine'))
 const StudentClubActivities = lazy(() => import('./pages/student/StudentClubActivities'))
 const StudentFeedback = lazy(() => import('./pages/student/StudentFeedback'))
 const StudentAttendance = lazy(() => import('./pages/student/StudentAttendance'))
+const StudentLabTracker = lazy(() => import('./pages/student/StudentLabTracker'))
 
 const FacultyDashboard = lazy(() => import('./pages/faculty/FacultyDashboard'))
 const ResultGeneration = lazy(() => import('./pages/faculty/ResultGeneration'))
@@ -42,6 +43,7 @@ const EndTermInternalMarksheet = lazy(() => import('./pages/faculty/EndTermInter
 const ClassTeacherNamelist = lazy(() => import('./pages/faculty/ClassTeacherNamelist'))
 const TakeAttendancePWA = lazy(() => import('./pages/faculty/TakeAttendancePWA'))
 const ClassTeacherDefaulters = lazy(() => import('./pages/faculty/ClassTeacherDefaulters'))
+const LabTracker = lazy(() => import('./pages/faculty/LabTracker'))
 
 const HODDashboard = lazy(() => import('./pages/hod/HODDashboard'))
 const TeacherManagement = lazy(() => import('./pages/hod/TeacherManagement'))
@@ -133,6 +135,7 @@ export default function App() {
             <Route path="/student/clubs" element={<StudentLayout><StudentClubActivities /></StudentLayout>} />
             <Route path="/student/feedback" element={<StudentLayout><StudentFeedback /></StudentLayout>} />
             <Route path="/student/attendance" element={<StudentLayout><StudentAttendance /></StudentLayout>} />
+            <Route path="/student/lab-tracker" element={<StudentLayout><StudentLabTracker /></StudentLayout>} />
 
             {/* Faculty */}
             <Route path="/faculty" element={<FacultyLayout><FacultyDashboard /></FacultyLayout>} />
@@ -157,6 +160,7 @@ export default function App() {
             <Route path="/hod/clubs" element={<Navigate to="/hod" replace />} />
             <Route path="/faculty/class-namelist" element={<AnyLayout><ClassTeacherNamelist /></AnyLayout>} />
             <Route path="/faculty/attendance" element={<FacultyLayout><TakeAttendancePWA /></FacultyLayout>} />
+            <Route path="/faculty/lab-tracker" element={<FacultyLayout><LabTracker /></FacultyLayout>} />
             <Route path="/faculty/attendance/defaulters" element={<ClassTeacherLayout><ClassTeacherDefaulters /></ClassTeacherLayout>} />
             <Route path="/faculty/timetable" element={<ClassTeacherLayout><TimetableManager /></ClassTeacherLayout>} />
 

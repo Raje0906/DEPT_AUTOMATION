@@ -110,6 +110,7 @@ const roleNav = {
         { to: '/student/seminar',     label: 'TE Seminar Registration', icon: Icons.seminar },
         { to: '/student/feedback',    label: 'TE Mid-Sem Feedback',   icon: Icons.results },
         { to: '/student/attendance',  label: 'My Attendance',         icon: Icons.approval },
+        { to: '/student/lab-tracker', label: 'Lab & Term Work',       icon: Icons.results },
       ],
     },
     {
@@ -126,6 +127,7 @@ const roleNav = {
       items: [
         { to: '/faculty',             label: 'Dashboard',             icon: Icons.dashboard },
         { to: '/faculty/attendance',  label: 'Classroom Attendance',  icon: Icons.approval },
+        { to: '/faculty/lab-tracker', label: 'Lab & TW Tracker',      icon: Icons.resultGen },
         { to: '/faculty/subjects',    label: 'Result Generation',     icon: Icons.resultGen },
         { to: '/faculty/remedial',    label: 'Remedial Classes & Action Plan', icon: Icons.results },
         { to: '/faculty/marksheet/insem-cce', label: 'In-Sem (CCE) Marksheet', icon: Icons.resultGen },
@@ -203,8 +205,10 @@ const PAGE_TITLES = {
   '/student/magazine': 'Department Newsletter',
   '/student/feedback': 'TE Mid-Sem Feedback Form',
   '/student/attendance': 'My Daily & Monthly Attendance',
+  '/student/lab-tracker': 'Lab Work & Term-Work Tracker',
   '/faculty': 'Faculty Portal & Overview',
   '/faculty/attendance': 'Classroom Attendance (PWA)',
+  '/faculty/lab-tracker': 'Lab Experiment & Term-Work Tracker',
   '/faculty/attendance/defaulters': 'Class Teacher Defaulter Desk',
   '/faculty/timetable': 'TE Timetable & Lab Batches',
   '/faculty/subjects': 'Result Generation & Evaluation',

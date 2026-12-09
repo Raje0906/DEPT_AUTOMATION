@@ -23,6 +23,7 @@ const feedbackRoutes    = require('./routes/feedback');
 const notificationRoutes = require('./routes/notifications');
 const timetableRoutes    = require('./routes/timetable');
 const attendanceRoutes   = require('./routes/attendance');
+const labTrackerRoutes   = require('./routes/labTracker');
 const whatsappService   = require('./services/whatsappService');
 
 const app = express();
@@ -96,6 +97,7 @@ app.use('/api/feedback',     feedbackRoutes);
 app.use('/api/notifications', notificationRoutes);
 app.use('/api/timetable',    timetableRoutes);
 app.use('/api/attendance',   attendanceRoutes);
+app.use('/api/lab-tracker',  labTrackerRoutes);
 
 // ─── Root & Health check ─────────────────────────────────────────────────────
 app.get('/', (req, res) => {

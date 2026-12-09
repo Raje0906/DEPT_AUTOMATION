@@ -904,7 +904,8 @@ router.get('/reports/class-performance', verifyToken, async (req, res) => {
 
     // Fetch all available subjects
     const allSubjectsRes = await pool.query(
-      `SELECT id, name, code, semester, credits, subject_type, has_practical 
+      `SELECT id, name, code, semester, credits, subject_type, has_practical,
+              max_cie, max_end_sem, max_practical, max_tw, max_pr, max_oral, max_total
        FROM subjects 
        ORDER BY semester, code`
     );

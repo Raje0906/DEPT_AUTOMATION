@@ -61,6 +61,16 @@ export default function TakeAttendancePWA() {
   // History tab state
   const [sessions, setSessions] = useState([]);
 
+  // Smart Proxy & Swap Finder state
+  const [proxyModalSlot, setProxyModalSlot] = useState(null);
+  const [proxyLoading, setProxyLoading] = useState(false);
+  const [freeCandidates, setFreeCandidates] = useState([]);
+  const [proxyMode, setProxyMode] = useState('PROXY'); // 'PROXY' | 'SWAP'
+  const [proxyReason, setProxyReason] = useState('On Duty / Leave');
+  const [selectedSwapSlotByFac, setSelectedSwapSlotByFac] = useState({});
+  const [proxySubmitting, setProxySubmitting] = useState(false);
+  const [proxyLists, setProxyLists] = useState({ incoming: [], outgoing: [] });
+
   const loadSchedule = useCallback(async (dateStr) => {
     const cached = getCachedTodaySchedule(user?.faculty_id || user?.id, dateStr);
     if (cached) {
@@ -288,7 +298,77 @@ export default function TakeAttendancePWA() {
         .then(r => setSessions(r.data.sessions || []))
         .catch(() => {});
     }
+    if (activeTab === 'proxy') {
+      api.get('/attendance/proxy/requests')
+        .then(r => setProxyLists({ incoming: r.data.incoming || [], outgoing: r.data.outgoing || [] }))
+        .catch(() => {});
+    }
   }, [activeTab]);
+
+  const openProxyFinder = async (slot) => {
+    setProxyModalSlot(slot);
+    setProxyMode('PROXY');
+    setProxyReason('On Duty / Leave');
+    setSelectedSwapSlotByFac({});
+    setProxyLoading(true);
+    try {
+      const res = await api.get(`/attendance/proxy/free-faculty?slot_id=${slot.id}&date=${encodeURIComponent(selectedDate)}`);
+      setFreeCandidates(res.data.candidates || []);
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Could not load free faculty');
+      setFreeCandidates([]);
+    } finally {
+      setProxyLoading(false);
+    }
+  };
+
+  const sendProxyRequest = async ({ targetFacultyId = null, candidateIds = [] }) => {
+    if (!proxyModalSlot) return;
+    const swapSlotId = proxyMode === 'SWAP' && targetFacultyId ? Number(selectedSwapSlotByFac[targetFacultyId]) : null;
+    if (proxyMode === 'SWAP' && !swapSlotId) {
+      return toast.error('Pick one of their same-day slots for mutual swap');
+    }
+    setProxySubmitting(true);
+    try {
+      await api.post('/attendance/proxy/requests', {
+        timetable_slot_id: proxyModalSlot.id,
+        target_date: selectedDate,
+        target_faculty_id: targetFacultyId,
+        candidate_faculty_ids: candidateIds,
+        request_mode: proxyMode,
+        swap_slot_id: swapSlotId || null,
+        swap_date: swapSlotId ? selectedDate : null,
+        reason: proxyReason.trim() || 'Absent / On Duty',
+      });
+      toast.success(targetFacultyId ? 'Proxy request sent' : `Broadcast sent to ${candidateIds.length} free faculty`);
+      setProxyModalSlot(null);
+      loadSchedule(selectedDate);
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Failed to send proxy request');
+    } finally {
+      setProxySubmitting(false);
+    }
+  };
+
+  const respondProxy = async (requestId, action) => {
+    try {
+      await api.post(`/attendance/proxy/requests/${requestId}/respond`, { action });
+      toast.success(
+        action === 'ACCEPTED'
+          ? 'Proxy accepted — slot added to your schedule'
+          : action === 'DECLINED'
+          ? 'Proxy request declined'
+          : 'Proxy request cancelled'
+      );
+      loadSchedule(selectedDate);
+      if (activeTab === 'proxy') {
+        const r = await api.get('/attendance/proxy/requests');
+        setProxyLists({ incoming: r.data.incoming || [], outgoing: r.data.outgoing || [] });
+      }
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Could not update request');
+    }
+  };
 
   const handleExcelUpload = async (e) => {
     const file = e.target.files?.[0];
@@ -506,11 +586,15 @@ export default function TakeAttendancePWA() {
       </div>
 
       {/* Tabs */}
-      <div className="flex gap-2 mb-6 border-b border-rule">
+      <div className="flex flex-wrap gap-2 mb-6 border-b border-rule">
         {[
           { id: 'today', label: "Today's Timetable Slots" },
           { id: 'register', label: 'Subject Register & Excel' },
           { id: 'history', label: 'Marked Sessions' },
+          {
+            id: 'proxy',
+            label: `Proxy & Swaps${schedule?.incoming_proxy_requests?.length ? ` (${schedule.incoming_proxy_requests.length})` : ''}`,
+          },
         ].map(t => (
           <button
             key={t.id}
@@ -543,6 +627,58 @@ export default function TakeAttendancePWA() {
             )}
           </div>
 
+          {/* Incoming 1-Tap Proxy / Swap Requests */}
+          {schedule?.incoming_proxy_requests?.length > 0 && (
+            <div className="mb-5 p-4 border-l-4 border-l-navy bg-amber-50/70 border border-amber-200 rounded-sm space-y-3">
+              <div className="flex items-center justify-between">
+                <p className="text-xs font-bold uppercase tracking-wider text-navy">
+                  Incoming Proxy / Swap Requests ({schedule.incoming_proxy_requests.length})
+                </p>
+                <span className="text-2xs text-draft">1-tap accept adds slot to your attendance board</span>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {schedule.incoming_proxy_requests.map(reqItem => (
+                  <div key={reqItem.id} className="bg-surface border border-rule p-3 rounded-sm flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="text-2xs font-mono px-1.5 py-0.5 bg-navy text-white rounded-sm">
+                          {reqItem.request_mode}
+                        </span>
+                        <span className="text-xs font-bold text-ink">{reqItem.subject_label}</span>
+                        <span className="text-2xs text-draft">· {reqItem.division} ({reqItem.lab_batch})</span>
+                      </div>
+                      <p className="text-xs text-draft mt-1">
+                        From <strong className="text-ink">{reqItem.requester_name} ({reqItem.requester_abbr})</strong> · {String(reqItem.target_date).slice(0, 10)} · {reqItem.start_time}–{reqItem.end_time}
+                      </p>
+                      {reqItem.request_mode === 'SWAP' && reqItem.swap_subject_label && (
+                        <p className="text-2xs text-navy mt-0.5">
+                          In return for your: {reqItem.swap_subject_label} ({reqItem.swap_start_time}–{reqItem.swap_end_time})
+                        </p>
+                      )}
+                      {reqItem.reason && (
+                        <p className="text-2xs text-draft italic mt-0.5">Reason: {reqItem.reason}</p>
+                      )}
+                    </div>
+                    <div className="flex flex-col gap-1.5 shrink-0">
+                      <button
+                        onClick={() => respondProxy(reqItem.id, 'ACCEPTED')}
+                        className="px-3 py-1.5 text-xs font-semibold bg-pass text-white rounded-sm hover:opacity-90"
+                      >
+                        Accept
+                      </button>
+                      <button
+                        onClick={() => respondProxy(reqItem.id, 'DECLINED')}
+                        className="px-3 py-1 text-2xs font-medium border border-rule text-draft hover:text-fail rounded-sm"
+                      >
+                        Decline
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           {loading ? (
             <div className="panel p-8 text-center text-sm text-draft">Loading your timetable slots...</div>
           ) : !schedule?.slots?.length ? (
@@ -557,22 +693,41 @@ export default function TakeAttendancePWA() {
               {schedule.slots.map(slot => {
                 const isMarked = Boolean(slot.session_id);
                 const isCancelled = slot.session_status === 'CANCELLED';
+                const isCoveredByOther = slot.proxy_status === 'ACCEPTED' && !slot.is_proxy_for;
+                const isPendingProxy = slot.proxy_status === 'PENDING' && !slot.is_proxy_for;
                 return (
-                  <div key={slot.id} className="panel p-5 flex flex-col justify-between gap-4">
+                  <div key={slot.id} className={`panel p-5 flex flex-col justify-between gap-4 ${slot.is_proxy_for ? 'border-l-4 border-l-maroon' : ''}`}>
                     <div>
-                      <div className="flex items-center justify-between gap-2 mb-2">
+                      <div className="flex items-center justify-between gap-2 mb-2 flex-wrap">
                         <span className="font-mono text-xs font-bold text-navy">
                           {slot.start_time} – {slot.end_time}
                         </span>
-                        <span className={`px-2 py-0.5 text-2xs font-bold uppercase rounded-sm ${
-                          isCancelled
-                            ? 'bg-paper text-draft border border-rule'
-                            : isMarked
-                            ? 'bg-green-50 text-pass border border-pass'
-                            : 'bg-amber-50 text-pending border border-pending'
-                        }`}>
-                          {isCancelled ? 'Cancelled' : isMarked ? 'Marked' : 'Pending'}
-                        </span>
+                        <div className="flex items-center gap-1.5">
+                          {slot.is_proxy_for && (
+                            <span className="px-2 py-0.5 text-2xs font-bold uppercase bg-maroon text-white rounded-sm">
+                              {slot.proxy_mode === 'SWAP' ? 'Swap' : 'Proxy'} · {slot.proxy_from_abbr}
+                            </span>
+                          )}
+                          {isCoveredByOther && (
+                            <span className="px-2 py-0.5 text-2xs font-bold uppercase bg-blue-50 text-navy border border-navy rounded-sm">
+                              Covered by {slot.proxy_covered_by_abbr}
+                            </span>
+                          )}
+                          {isPendingProxy && (
+                            <span className="px-2 py-0.5 text-2xs font-bold uppercase bg-amber-50 text-pending border border-pending rounded-sm">
+                              Proxy Pending
+                            </span>
+                          )}
+                          <span className={`px-2 py-0.5 text-2xs font-bold uppercase rounded-sm ${
+                            isCancelled
+                              ? 'bg-paper text-draft border border-rule'
+                              : isMarked
+                              ? 'bg-green-50 text-pass border border-pass'
+                              : 'bg-amber-50 text-pending border border-pending'
+                          }`}>
+                            {isCancelled ? 'Cancelled' : isMarked ? 'Marked' : 'Pending'}
+                          </span>
+                        </div>
                       </div>
                       <h3 className="text-lg font-bold text-ink">{slot.subject_label}</h3>
                       <p className="text-xs text-draft mt-0.5">{slot.subject_name || slot.session_type}</p>
@@ -595,19 +750,45 @@ export default function TakeAttendancePWA() {
                       </div>
                     </div>
 
-                    <button
-                      onClick={() => openSlotMarker(slot)}
-                      disabled={Boolean(slot.holiday)}
-                      className={`w-full py-2.5 text-sm font-semibold rounded-sm transition ${
-                        slot.holiday
-                          ? 'bg-paper text-draft cursor-not-allowed'
-                          : isMarked
-                          ? 'border border-navy text-navy hover:bg-navy hover:text-white'
-                          : 'bg-navy text-white hover:bg-ink'
-                      }`}
-                    >
-                      {slot.holiday ? `Holiday: ${slot.holiday}` : isMarked ? 'View / Edit Attendance' : 'Mark Attendance'}
-                    </button>
+                    <div className="space-y-2">
+                      {!isCoveredByOther ? (
+                        <button
+                          onClick={() => openSlotMarker(slot)}
+                          disabled={Boolean(slot.holiday)}
+                          className={`w-full py-2.5 text-sm font-semibold rounded-sm transition ${
+                            slot.holiday
+                              ? 'bg-paper text-draft cursor-not-allowed'
+                              : isMarked
+                              ? 'border border-navy text-navy hover:bg-navy hover:text-white'
+                              : 'bg-navy text-white hover:bg-ink'
+                          }`}
+                        >
+                          {slot.holiday ? `Holiday: ${slot.holiday}` : isMarked ? 'View / Edit Attendance' : 'Mark Attendance'}
+                        </button>
+                      ) : (
+                        <div className="text-xs text-draft bg-paper border border-rule p-2 rounded-sm text-center">
+                          Handed over to <strong>{slot.proxy_covered_by_name}</strong>
+                        </div>
+                      )}
+
+                      {!isMarked && !slot.holiday && !slot.is_proxy_for && (
+                        isPendingProxy || isCoveredByOther ? (
+                          <button
+                            onClick={() => respondProxy(slot.proxy_request_id, 'CANCELLED')}
+                            className="w-full py-1.5 text-xs font-medium border border-rule text-draft hover:text-fail rounded-sm"
+                          >
+                            Cancel {isPendingProxy ? 'Proxy Request' : 'Proxy Cover'}
+                          </button>
+                        ) : (
+                          <button
+                            onClick={() => openProxyFinder(slot)}
+                            className="w-full py-1.5 text-xs font-semibold border border-maroon text-maroon hover:bg-maroon hover:text-white rounded-sm transition"
+                          >
+                            Need Proxy / Swap
+                          </button>
+                        )
+                      )}
+                    </div>
                   </div>
                 );
               })}
@@ -736,6 +917,199 @@ export default function TakeAttendancePWA() {
               )}
             </tbody>
           </table>
+        </div>
+      )}
+
+      {activeTab === 'proxy' && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div className="panel p-5">
+            <h3 className="text-base font-bold text-ink mb-3">Incoming Requests & Covers</h3>
+            {!proxyLists.incoming.length ? (
+              <p className="text-xs text-draft">No incoming proxy or swap requests.</p>
+            ) : (
+              <div className="space-y-3">
+                {proxyLists.incoming.map(item => (
+                  <div key={item.id} className="border border-rule p-3 rounded-sm bg-surface flex items-center justify-between gap-3">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-2xs font-mono px-1.5 py-0.5 bg-paper border border-rule">{item.request_mode}</span>
+                        <span className="text-sm font-bold text-ink">{item.subject_label}</span>
+                        <span className="text-xs text-draft">({item.division})</span>
+                      </div>
+                      <p className="text-xs text-draft mt-0.5">
+                        {item.requester_name} · {String(item.target_date).slice(0, 10)} · {item.start_time}–{item.end_time}
+                      </p>
+                      <span className="inline-block mt-1 text-2xs font-mono uppercase px-1.5 py-0.5 bg-paper border border-rule">
+                        {item.status}
+                      </span>
+                    </div>
+                    {item.status === 'PENDING' && (
+                      <div className="flex gap-1.5">
+                        <button onClick={() => respondProxy(item.id, 'ACCEPTED')} className="px-2.5 py-1 text-xs font-semibold bg-pass text-white rounded-sm">Accept</button>
+                        <button onClick={() => respondProxy(item.id, 'DECLINED')} className="px-2.5 py-1 text-xs border border-rule text-draft rounded-sm">Decline</button>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="panel p-5">
+            <h3 className="text-base font-bold text-ink mb-3">My Outgoing Proxy / Swap Requests</h3>
+            {!proxyLists.outgoing.length ? (
+              <p className="text-xs text-draft">You have not requested any lecture proxies yet.</p>
+            ) : (
+              <div className="space-y-3">
+                {proxyLists.outgoing.map(item => (
+                  <div key={item.id} className="border border-rule p-3 rounded-sm bg-surface flex items-center justify-between gap-3">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-2xs font-mono px-1.5 py-0.5 bg-paper border border-rule">{item.request_mode}</span>
+                        <span className="text-sm font-bold text-ink">{item.subject_label}</span>
+                        <span className="text-xs text-draft">({item.division})</span>
+                      </div>
+                      <p className="text-xs text-draft mt-0.5">
+                        {String(item.target_date).slice(0, 10)} · {item.start_time}–{item.end_time}
+                        {item.accepter_name ? ` · Covered by ${item.accepter_name}` : ''}
+                      </p>
+                      <span className="inline-block mt-1 text-2xs font-mono uppercase px-1.5 py-0.5 bg-paper border border-rule">
+                        {item.status}
+                      </span>
+                    </div>
+                    {(item.status === 'PENDING' || item.status === 'ACCEPTED') && (
+                      <button
+                        onClick={() => respondProxy(item.id, 'CANCELLED')}
+                        className="px-2.5 py-1 text-xs border border-rule text-draft hover:text-fail rounded-sm"
+                      >
+                        Cancel
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Smart Proxy & Swap Finder Modal */}
+      {proxyModalSlot && (
+        <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
+          <div className="panel p-6 w-full max-w-2xl max-h-[85vh] overflow-y-auto space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-lg font-bold text-ink">Smart Lecture Proxy &amp; Swap Finder</h3>
+                <p className="text-xs text-draft mt-0.5">
+                  {proxyModalSlot.subject_label} · {proxyModalSlot.division} ({proxyModalSlot.lab_batch}) · {selectedDate} · {proxyModalSlot.start_time}–{proxyModalSlot.end_time}
+                </p>
+              </div>
+              <button onClick={() => setProxyModalSlot(null)} className="text-xs text-draft hover:text-ink px-2 py-1 border border-rule rounded-sm">Close</button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+              <div>
+                <label className="block text-xs text-draft mb-1">Mode</label>
+                <div className="flex gap-2">
+                  {['PROXY', 'SWAP'].map(m => (
+                    <button
+                      key={m}
+                      onClick={() => setProxyMode(m)}
+                      className={`flex-1 py-1.5 text-xs font-semibold border rounded-sm ${
+                        proxyMode === m ? 'bg-navy text-white border-navy' : 'border-rule text-draft'
+                      }`}
+                    >
+                      {m === 'PROXY' ? 'Simple Proxy' : 'Mutual Swap'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs text-draft mb-1">Reason</label>
+                <input
+                  type="text"
+                  value={proxyReason}
+                  onChange={e => setProxyReason(e.target.value)}
+                  className="w-full px-3 py-1.5 text-sm border border-rule rounded-sm"
+                  placeholder="On Duty / Leave / Exam Duty"
+                />
+              </div>
+            </div>
+
+            {proxyLoading ? (
+              <div className="py-8 text-center text-sm text-draft">Checking free faculty for {proxyModalSlot.start_time}–{proxyModalSlot.end_time}...</div>
+            ) : freeCandidates.length === 0 ? (
+              <div className="py-6 text-center text-sm text-draft border border-dashed border-rule rounded-sm">
+                No free faculty found at this exact hour on {selectedDate}.
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-semibold text-ink">
+                    {freeCandidates.length} Free Faculty Available at {proxyModalSlot.start_time}–{proxyModalSlot.end_time}
+                  </p>
+                  {proxyMode === 'PROXY' && (
+                    <button
+                      disabled={proxySubmitting}
+                      onClick={() => sendProxyRequest({ candidateIds: freeCandidates.slice(0, 5).map(c => c.faculty_id) })}
+                      className="px-3 py-1.5 text-xs font-semibold bg-maroon text-white rounded-sm hover:bg-maroon-dark disabled:opacity-50"
+                    >
+                      Broadcast to Top {Math.min(5, freeCandidates.length)} Free Faculty
+                    </button>
+                  )}
+                </div>
+
+                <div className="divide-y divide-rule border border-rule rounded-sm">
+                  {freeCandidates.map(cand => (
+                    <div key={cand.faculty_id} className="p-3 bg-surface flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-mono text-xs font-bold text-navy">{cand.employee_id}</span>
+                          <span className="text-sm font-semibold text-ink">{cand.name}</span>
+                          {cand.teaches_subject && (
+                            <span className="px-1.5 py-0.5 text-2xs bg-green-50 text-pass border border-pass rounded-sm font-medium">Same Subject</span>
+                          )}
+                          {cand.teaches_division && (
+                            <span className="px-1.5 py-0.5 text-2xs bg-paper text-navy border border-rule rounded-sm font-medium">Knows Division</span>
+                          )}
+                        </div>
+                        <p className="text-2xs text-draft mt-0.5">
+                          {cand.designation || 'Faculty'} · {cand.day_load} scheduled class(es) today
+                        </p>
+                        {proxyMode === 'SWAP' && (
+                          <div className="mt-2">
+                            {cand.same_day_slots?.length ? (
+                              <select
+                                value={selectedSwapSlotByFac[cand.faculty_id] || ''}
+                                onChange={e => setSelectedSwapSlotByFac(p => ({ ...p, [cand.faculty_id]: e.target.value }))}
+                                className="px-2 py-1 text-xs border border-rule rounded-sm bg-paper"
+                              >
+                                <option value="">Select partner slot to swap...</option>
+                                {cand.same_day_slots.map(ss => (
+                                  <option key={ss.id} value={ss.id}>
+                                    {ss.start_time}–{ss.end_time} · {ss.subject_label} ({ss.division})
+                                  </option>
+                                ))}
+                              </select>
+                            ) : (
+                              <span className="text-2xs text-draft italic">No slots today to swap</span>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                      <button
+                        disabled={proxySubmitting || (proxyMode === 'SWAP' && !cand.same_day_slots?.length)}
+                        onClick={() => sendProxyRequest({ targetFacultyId: cand.faculty_id })}
+                        className="px-3 py-1.5 text-xs font-semibold bg-navy text-white rounded-sm hover:bg-ink disabled:opacity-40 shrink-0"
+                      >
+                        1-Tap Request
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       )}
 

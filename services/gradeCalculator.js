@@ -60,7 +60,12 @@ function computeSubjectRollup(subject, examRows = []) {
   let hasAnyMark = false;
 
   if (isSeminar) {
-    maxMarks = Number(subject.max_total) || 50;
+    const twMax = Number(subject.max_tw) || 0;
+    maxMarks = twMax > 0
+      ? twMax
+      : (Number(subject.max_total) > 0 && Number(subject.max_total) !== 100
+          ? Number(subject.max_total)
+          : (Number(subject.max_practical) || 50));
     const tw = examMap['term_work'];
     if (tw && tw.marks !== null) {
       hasAnyMark = true;
@@ -68,41 +73,45 @@ function computeSubjectRollup(subject, examRows = []) {
       isComplete = true;
     }
   } else if (isPractical) {
-    maxMarks = Number(subject.max_total) || (Number(subject.max_practical) || 50);
+    const twMax = Number(subject.max_tw) || 0;
+    const prMax = (Number(subject.max_pr) || 0) + (Number(subject.max_oral) || 0);
+    const componentMaxSum = twMax + prMax;
     const tw = examMap['term_work'];
     const pr = examMap['final_practical'];
     if (tw && tw.marks !== null) hasAnyMark = true;
     if (pr && pr.marks !== null) hasAnyMark = true;
 
     // Check which components this practical subject expects
-    const hasTwComponent = subject.max_tw !== undefined ? subject.max_tw > 0 : true;
-    const hasPrComponent = subject.max_pr !== undefined || subject.max_oral !== undefined
-      ? ((subject.max_pr || 0) > 0 || (subject.max_oral || 0) > 0)
-      : true;
+    const hasExplicitComponents = componentMaxSum > 0;
+    const hasTwComponent = hasExplicitComponents ? twMax > 0 : true;
+    const hasPrComponent = hasExplicitComponents ? prMax > 0 : true;
+
+    if (hasExplicitComponents) {
+      maxMarks = Number(subject.max_total) && Number(subject.max_total) === componentMaxSum
+        ? Number(subject.max_total)
+        : componentMaxSum;
+    } else if (Number(subject.max_total) > 0 && Number(subject.max_total) !== 100) {
+      maxMarks = Number(subject.max_total);
+    } else {
+      // Legacy practical row without explicit TW/PR breakdown sums TW (25) + PR/OR (25) = 50
+      const singlePracticalMax = Number(subject.max_practical) || 25;
+      maxMarks = singlePracticalMax <= 25 ? 50 : singlePracticalMax;
+    }
 
     if (hasTwComponent && hasPrComponent) {
       if (tw && tw.marks !== null && pr && pr.marks !== null) {
         isComplete = true;
-        totalObtained = (Number(tw.marks) || 0) + (Number(pr.marks) || 0);
-      } else {
-        totalObtained = (Number(tw?.marks) || 0) + (Number(pr?.marks) || 0);
       }
-    } else if (hasTwComponent && !hasPrComponent) {
+      totalObtained = (Number(tw?.marks) || 0) + (Number(pr?.marks) || 0);
+    } else if (hasTwComponent) {
       if (tw && tw.marks !== null) {
         isComplete = true;
         totalObtained = Number(tw.marks) || 0;
       }
-    } else if (!hasTwComponent && hasPrComponent) {
+    } else if (hasPrComponent) {
       if (pr && pr.marks !== null) {
         isComplete = true;
         totalObtained = Number(pr.marks) || 0;
-      }
-    } else {
-      if (tw && tw.marks !== null && pr && pr.marks !== null) {
-        isComplete = true;
-        totalObtained = (Number(tw.marks) || 0) + (Number(pr.marks) || 0);
-      } else {
-        totalObtained = (Number(tw?.marks) || 0) + (Number(pr?.marks) || 0);
       }
     }
   } else {
