@@ -68,6 +68,8 @@ const SeminarMetricsConfig = lazy(() => import('./pages/seminar/SeminarMetricsCo
 const AlumniFeedback = lazy(() => import('./pages/alumni/AlumniFeedback'))
 const DistinguishedAlumni = lazy(() => import('./pages/alumni/DistinguishedAlumni'))
 const HODSeminarMgmt = lazy(() => import('./pages/hod/HODSeminarMgmt'))
+const ResourceBookingCalendar = lazy(() => import('./pages/shared/ResourceBookingCalendar'))
+const ExamSeatingPlanner = lazy(() => import('./pages/exam/ExamSeatingPlanner'))
 const NotFound = lazy(() => import('./pages/NotFound'))
 
 function PageFallback() {
@@ -133,6 +135,8 @@ export default function App() {
             <Route path="/student/clubs" element={<StudentLayout><StudentClubActivities /></StudentLayout>} />
             <Route path="/student/feedback" element={<StudentLayout><StudentFeedback /></StudentLayout>} />
             <Route path="/student/attendance" element={<StudentLayout><StudentAttendance /></StudentLayout>} />
+            <Route path="/student/bookings" element={<StudentLayout><ResourceBookingCalendar /></StudentLayout>} />
+            <Route path="/student/exam-seating" element={<StudentLayout><ExamSeatingPlanner /></StudentLayout>} />
 
             {/* Faculty */}
             <Route path="/faculty" element={<FacultyLayout><FacultyDashboard /></FacultyLayout>} />
@@ -159,6 +163,8 @@ export default function App() {
             <Route path="/faculty/attendance" element={<FacultyLayout><TakeAttendancePWA /></FacultyLayout>} />
             <Route path="/faculty/attendance/defaulters" element={<ClassTeacherLayout><ClassTeacherDefaulters /></ClassTeacherLayout>} />
             <Route path="/faculty/timetable" element={<ClassTeacherLayout><TimetableManager /></ClassTeacherLayout>} />
+            <Route path="/faculty/bookings" element={<FacultyLayout><ResourceBookingCalendar /></FacultyLayout>} />
+            <Route path="/faculty/exam-planner" element={<FacultyLayout><ExamSeatingPlanner /></FacultyLayout>} />
 
             {/* Seminar Tool — Coordinator */}
             <Route path="/faculty/seminar" element={<CoordinatorLayout><SeminarSessions /></CoordinatorLayout>} />
@@ -197,6 +203,8 @@ export default function App() {
             <Route path="/hod/projects" element={<HODLayout><HODProjectView /></HODLayout>} />
             <Route path="/hod/attendance" element={<HODLayout><HODAttendance /></HODLayout>} />
             <Route path="/hod/timetable" element={<HODLayout><TimetableManager /></HODLayout>} />
+            <Route path="/hod/bookings" element={<HODLayout><ResourceBookingCalendar /></HODLayout>} />
+            <Route path="/hod/exam-planner" element={<HODLayout><ExamSeatingPlanner /></HODLayout>} />
 
             {/* Alumni */}
             <Route path="/alumni/feedback" element={<AnyLayout><AlumniFeedback /></AnyLayout>} />
