@@ -1,0 +1,783 @@
+%PDF-1.3
+%ºß¬à
+3 0 obj
+<</Type /Page
+/Parent 1 0 R
+/Resources 2 0 R
+/MediaBox [0 0 595.2799999999999727 841.8899999999999864]
+/Contents 4 0 R
+>>
+endobj
+4 0 obj
+<<
+/Length 7505
+>>
+stream
+0.5670000000000001 w
+0 G
+0.12 0.18 0.35 rg
+0. 841.8899999999999864 595.2755905511811534 -85.0393700787401627 re
+f
+BT
+/F2 15 Tf
+17.25 TL
+1. g
+45.354330708661422 805.0396062992125508 Td
+(BE Research Paper — Top 3 Topic Proposals) Tj
+ET
+BT
+/F1 9.5 Tf
+10.9249999999999989 TL
+0.863 0.886 0.941 rg
+45.354330708661422 782.3624409448818824 Td
+(Simple & Clear Overview for Mentor Approval \(Software & AI Engineering\)) Tj
+ET
+BT
+/F2 10.5 Tf
+12.0749999999999993 TL
+0.102 0.122 0.212 rg
+45.354330708661422 734.1734645669291695 Td
+(Quick Comparison of All 3 Topics) Tj
+ET
+0.12 0.18 0.35 rg
+45.354330708661422 722.8348818897637784 504.5669291338583093 -22.677165354330711 re
+f
+BT
+/F2 8.5 Tf
+9.7749999999999986 TL
+1. g
+51.0236220472441033 707.5277952755905062 Td
+(Priority) Tj
+ET
+BT
+/F2 8.5 Tf
+9.7749999999999986 TL
+1. g
+119.0551181102362364 707.5277952755905062 Td
+(Topic Name) Tj
+ET
+BT
+/F2 8.5 Tf
+9.7749999999999986 TL
+1. g
+391.1811023622047401 707.5277952755905062 Td
+(Main Area) Tj
+ET
+BT
+/F2 8.5 Tf
+9.7749999999999986 TL
+1. g
+493.2283464566929752 707.5277952755905062 Td
+(Novelty) Tj
+ET
+0.96 0.95 0.93 rg
+45.354330708661422 700.1577165354329964 504.5669291338583093 -32.5984251968503997 re
+f
+0.83 0.82 0.78 RG
+45.354330708661422 700.1577165354329964 504.5669291338583093 -32.5984251968503997 re
+S
+BT
+/F2 8.3 Tf
+9.5449999999999999 TL
+0.102 0.122 0.212 rg
+51.0236220472441033 687.4018110236220309 Td
+(Pref 1) Tj
+T* (\(Top Pick\)) Tj
+ET
+BT
+/F2 8.3 Tf
+9.5449999999999999 TL
+0.102 0.122 0.212 rg
+119.0551181102362364 687.4018110236220309 Td
+(Taint-Tracked Capability State Machines for AI Agent Safety) Tj
+ET
+BT
+/F2 8.3 Tf
+9.5449999999999999 TL
+0.102 0.122 0.212 rg
+391.1811023622047401 687.4018110236220309 Td
+(AI Security) Tj
+T* (\(Independent\)) Tj
+ET
+BT
+/F2 8.3 Tf
+9.5449999999999999 TL
+0.102 0.122 0.212 rg
+493.2283464566929752 687.4018110236220309 Td
+(9.2 / 10) Tj
+ET
+1. g
+45.354330708661422 667.559291338582625 504.5669291338583093 -32.5984251968503997 re
+f
+0.83 0.82 0.78 RG
+45.354330708661422 667.559291338582625 504.5669291338583093 -32.5984251968503997 re
+S
+BT
+/F1 8.3 Tf
+9.5449999999999999 TL
+0.102 0.122 0.212 rg
+51.0236220472441033 654.8033858267716596 Td
+(Pref 2) Tj
+ET
+BT
+/F1 8.3 Tf
+9.5449999999999999 TL
+0.102 0.122 0.212 rg
+119.0551181102362364 654.8033858267716596 Td
+(AST Code-Slicing + AI Detection of API Access Bugs \(BOLA\)) Tj
+ET
+BT
+/F1 8.3 Tf
+9.5449999999999999 TL
+0.102 0.122 0.212 rg
+391.1811023622047401 654.8033858267716596 Td
+(API Security) Tj
+T* (\(Independent\)) Tj
+ET
+BT
+/F1 8.3 Tf
+9.5449999999999999 TL
+0.102 0.122 0.212 rg
+493.2283464566929752 654.8033858267716596 Td
+(9.0 / 10) Tj
+ET
+0.96 0.95 0.93 rg
+45.354330708661422 634.9608661417322537 504.5669291338583093 -32.5984251968503997 re
+f
+0.83 0.82 0.78 RG
+45.354330708661422 634.9608661417322537 504.5669291338583093 -32.5984251968503997 re
+S
+BT
+/F1 8.3 Tf
+9.5449999999999999 TL
+0.102 0.122 0.212 rg
+51.0236220472441033 622.2049606299212883 Td
+(Pref 3) Tj
+ET
+BT
+/F1 8.3 Tf
+9.5449999999999999 TL
+0.102 0.122 0.212 rg
+119.0551181102362364 622.2049606299212883 Td
+(Fair Multi-Agent Exam Moderation, Grace Rules & QR Transcripts) Tj
+ET
+BT
+/F1 8.3 Tf
+9.5449999999999999 TL
+0.102 0.122 0.212 rg
+391.1811023622047401 622.2049606299212883 Td
+(EdTech / ERP) Tj
+T* (\(This Project\)) Tj
+ET
+BT
+/F1 8.3 Tf
+9.5449999999999999 TL
+0.102 0.122 0.212 rg
+493.2283464566929752 622.2049606299212883 Td
+(8.7 / 10) Tj
+ET
+0.42 0.15 0.22 rg
+48.1889763779527627 576.8506299212598378 m
+189.9212598425197029 576.8506299212598378 l
+191.4867914168432037 576.8506299212598378 192.7559055118110507 575.581515826291934 192.7559055118110507 574.0159842519684616 c
+192.7559055118110507 562.6774015748030706 l
+192.7559055118110507 561.1118700004795983 191.1903739374875499 559.8427559055118081 189.9212598425197029 559.8427559055118081 c
+48.1889763779527627 559.8427559055118081 l
+46.6234448036292548 559.8427559055118081 45.354330708661422 561.4082874798352805 45.354330708661422 562.6774015748030706 c
+45.354330708661422 574.0159842519684616 l
+45.354330708661422 575.581515826291934 46.9198622829849299 576.8506299212598378 48.1889763779527627 576.8506299212598378 c
+h
+f
+BT
+/F2 8 Tf
+9.1999999999999993 TL
+1. g
+53.8582677165354369 565.2285826771653774 Td
+(PREFERENCE 1 \(BEST PICK\)) Tj
+ET
+BT
+/F1 8.5 Tf
+9.7749999999999986 TL
+0.322 0.361 0.439 rg
+201.2598425196850656 565.2285826771653774 Td
+(AI Agents & Cybersecurity   |   Novelty: 9.2 / 10) Tj
+ET
+BT
+/F2 11.3 Tf
+12.9949999999999992 TL
+0.118 0.176 0.353 rg
+45.354330708661422 551.3388188976377933 Td
+(Taint-Tracked Capability State Machines for Deterministic Prompt-Injection Containment in) Tj
+T* (Tool-Using LLM Agents) Tj
+ET
+0.12 0.18 0.35 RG
+1.4173228346456694 w
+45.354330708661422 518.1734645669290558 m
+549.9212598425197029 518.1734645669290558 l
+S
+0.5669291338582678 w
+BT
+/F2 9.5 Tf
+10.9249999999999989 TL
+0.118 0.176 0.353 rg
+56.6929133858267775 501.1655905511810261 Td
+(1. The Problem \(In Simple Words\):) Tj
+ET
+BT
+/F1 9.2 Tf
+10.5799999999999983 TL
+0.102 0.122 0.212 rg
+56.6929133858267775 486.9923622047243725 Td
+(Modern AI assistants can read emails, PDFs, or web pages and also run tools like "delete file" or "send email".) Tj
+T* (Hackers can hide secret instructions inside an email or PDF \(called Prompt Injection\) that trick the AI into running) Tj
+T* (harmful tools. Just telling the AI "please ignore bad instructions" is easy to bypass.) Tj
+ET
+BT
+/F2 9.5 Tf
+10.9249999999999989 TL
+0.118 0.176 0.353 rg
+56.6929133858267775 440.5041732283464171 Td
+(2. Our Simple Solution:) Tj
+ET
+BT
+/F1 9.2 Tf
+10.5799999999999983 TL
+0.102 0.122 0.212 rg
+56.6929133858267775 426.3309448818897067 Td
+(We place a strict security lock \(a State Machine\) OUTSIDE the AI. Whenever the AI reads untrusted text \(like an email) Tj
+T* (or PDF\), our system marks the session as "TAINTED". Once tainted, our lock physically blocks dangerous tools) Tj
+T* (\(delete, export, send email\) or stops to ask a human first. Even if the AI is tricked, it simply cannot call blocked tools.) Tj
+ET
+BT
+/F2 9.5 Tf
+10.9249999999999989 TL
+0.42 0.153 0.216 rg
+56.6929133858267775 379.8427559055117513 Td
+(3. Why It Is New & Technical:) Tj
+ET
+BT
+/F1 9.2 Tf
+10.5799999999999983 TL
+0.102 0.122 0.212 rg
+56.6929133858267775 365.6695275590550409 Td
+(Instead of trusting the AI to police itself, we separate data safety from the AI model using two classic computer science) Tj
+T* (ideas: Finite-State Machines \(workflow rules\) and Taint Tracking \(marking untrusted data\).) Tj
+ET
+BT
+/F2 9.5 Tf
+10.9249999999999989 TL
+0.118 0.176 0.353 rg
+56.6929133858267775 331.6537795275589815 Td
+(4. How We Test & Prove Results:) Tj
+ET
+BT
+/F1 9.2 Tf
+10.5799999999999983 TL
+0.102 0.122 0.212 rg
+56.6929133858267775 317.480551181102328 Td
+(We test our system on standard AI attack benchmarks \(InjecAgent / AgentDojo\) and compare: \(a\) Plain Prompt Rules) Tj
+T* (vs. \(b\) LlamaGuard vs. \(c\) Our Taint-FSM Lock. We measure how many attacks get blocked \(Attack Success Rate\),) Tj
+T* (whether normal tasks still work, and extra delay in milliseconds.) Tj
+ET
+0.83 0.82 0.78 RG
+45.354330708661422 511.0868503937007858 504.5669291338583093 -240.0944881889764133 re
+S
+0.83 0.82 0.78 RG
+45.354330708661422 36.8506299212597312 m
+549.9212598425197029 36.8506299212597312 l
+S
+BT
+/F1 8.5 Tf
+9.7749999999999986 TL
+0.322 0.361 0.439 rg
+45.354330708661422 22.6774015748030706 Td
+(BE Final Year Research Paper — Topic Proposal Summary) Tj
+ET
+BT
+/F1 8.5 Tf
+9.7749999999999986 TL
+0.322 0.361 0.439 rg
+506.7412598425196961 22.6774015748030706 Td
+(Page 1 of 2) Tj
+ET
+endstream
+endobj
+5 0 obj
+<</Type /Page
+/Parent 1 0 R
+/Resources 2 0 R
+/MediaBox [0 0 595.2799999999999727 841.8899999999999864]
+/Contents 6 0 R
+>>
+endobj
+6 0 obj
+<<
+/Length 8131
+>>
+stream
+0.5669291338582678 w
+0.83 0.82 0.78 RG
+0.12 0.18 0.35 rg
+0. 841.8899999999999864 595.2755905511811534 -85.0393700787401627 re
+f
+BT
+/F2 15 Tf
+17.25 TL
+1. g
+45.354330708661422 805.0396062992125508 Td
+(BE Research Paper — Proposals 2 & 3) Tj
+ET
+BT
+/F1 9.5 Tf
+10.9249999999999989 TL
+0.863 0.886 0.941 rg
+45.354330708661422 782.3624409448818824 Td
+(Independent API Security Option & Direct Department Automation Project Option) Tj
+ET
+0.42 0.15 0.22 rg
+48.1889763779527627 745.5120472440944468 m
+189.9212598425197029 745.5120472440944468 l
+191.4867914168432037 745.5120472440944468 192.7559055118110507 744.2429331491266566 192.7559055118110507 742.6774015748030706 c
+192.7559055118110507 731.3388188976377933 l
+192.7559055118110507 729.7732873233142072 191.1903739374875499 728.5041732283464171 189.9212598425197029 728.5041732283464171 c
+48.1889763779527627 728.5041732283464171 l
+46.6234448036292548 728.5041732283464171 45.354330708661422 730.0697048026698894 45.354330708661422 731.3388188976377933 c
+45.354330708661422 742.6774015748030706 l
+45.354330708661422 744.2429331491266566 46.9198622829849299 745.5120472440944468 48.1889763779527627 745.5120472440944468 c
+h
+f
+BT
+/F2 8 Tf
+9.1999999999999993 TL
+1. g
+53.8582677165354369 733.8899999999999864 Td
+(PREFERENCE 2 \(INDEPENDENT\)) Tj
+ET
+BT
+/F1 8.5 Tf
+9.7749999999999986 TL
+0.322 0.361 0.439 rg
+201.2598425196850656 733.8899999999999864 Td
+(Web API Security & Static Analysis   |   Novelty: 9.0 / 10) Tj
+ET
+BT
+/F2 11.3 Tf
+12.9949999999999992 TL
+0.118 0.176 0.353 rg
+45.354330708661422 720.0002362204724022 Td
+(Hybrid AST Call-Graph and LLM-Driven Semantic Detection of Broken Object-Level) Tj
+T* (Authorization \(BOLA\) in RESTful Web APIs) Tj
+ET
+0.12 0.18 0.35 RG
+1.4173228346456694 w
+45.354330708661422 686.8348818897637784 m
+549.9212598425197029 686.8348818897637784 l
+S
+0.5669291338582678 w
+BT
+/F2 9.5 Tf
+10.9249999999999989 TL
+0.118 0.176 0.353 rg
+56.6929133858267775 669.8270078740157487 Td
+(1. The Problem \(In Simple Words\):) Tj
+ET
+BT
+/F1 9.2 Tf
+10.5799999999999983 TL
+0.102 0.122 0.212 rg
+56.6929133858267775 655.6537795275589815 Td
+(Many websites forget to check: "Does this logged-in user actually own this data?" For example, if a student changes) Tj
+T* (/api/marks/101 to /api/marks/102 in the URL and sees another student's marks, that is a BOLA \(IDOR\) bug — the #1) Tj
+T* (API security flaw. Normal code scanners miss this because they cannot tell who is supposed to own each database) Tj
+T* (record.) Tj
+ET
+BT
+/F2 9.5 Tf
+10.9249999999999989 TL
+0.118 0.176 0.353 rg
+56.6929133858267775 596.69314960629913 Td
+(2. Our Simple Solution:) Tj
+ET
+BT
+/F1 9.2 Tf
+10.5799999999999983 TL
+0.102 0.122 0.212 rg
+56.6929133858267775 582.5199212598424765 Td
+(Our tool works in 3 clean steps: \(1\) It extracts only the small piece of code linking an API URL, its login middleware,) Tj
+T* (and its database query \(using a code tree called an AST\). \(2\) It asks an LLM to check if an ownership rule is missing.) Tj
+T* (\(3\) It automatically sends a fake test request from User A trying to access User B's ID to PROVE the bug is real.) Tj
+ET
+BT
+/F2 9.5 Tf
+10.9249999999999989 TL
+0.42 0.153 0.216 rg
+56.6929133858267775 536.0317322834645211 Td
+(3. Why It Is New & Technical:) Tj
+ET
+BT
+/F1 9.2 Tf
+10.5799999999999983 TL
+0.102 0.122 0.212 rg
+56.6929133858267775 521.8585039370077538 Td
+(Sending a whole codebase to an AI is noisy and gives fake alarms. By slicing only the exact route-to-DB code path and) Tj
+T* (verifying with an automated test request, we eliminate false alarms.) Tj
+ET
+BT
+/F2 9.5 Tf
+10.9249999999999989 TL
+0.118 0.176 0.353 rg
+56.6929133858267775 487.8427559055117513 Td
+(4. How We Test & Prove Results:) Tj
+ET
+BT
+/F1 9.2 Tf
+10.5799999999999983 TL
+0.102 0.122 0.212 rg
+56.6929133858267775 473.6695275590550409 Td
+(Run our scanner on intentionally vulnerable test apps \(OWASP crAPI / NodeGoat\) and compare detection accuracy) Tj
+T* (and false-positive rate against Semgrep and CodeQL.) Tj
+ET
+0.83 0.82 0.78 RG
+45.354330708661422 679.7482677165354517 504.5669291338583093 -240.0944881889764133 re
+S
+0.42 0.15 0.22 rg
+48.1889763779527627 425.4805511811022711 m
+189.9212598425197029 425.4805511811022711 l
+191.4867914168432037 425.4805511811022711 192.7559055118110507 424.2114370861344241 192.7559055118110507 422.6459055118109518 c
+192.7559055118110507 411.3073228346455608 l
+192.7559055118110507 409.7417912603220884 191.1903739374875499 408.4726771653542414 189.9212598425197029 408.4726771653542414 c
+48.1889763779527627 408.4726771653542414 l
+46.6234448036292548 408.4726771653542414 45.354330708661422 410.0382087396777706 45.354330708661422 411.3073228346455608 c
+45.354330708661422 422.6459055118109518 l
+45.354330708661422 424.2114370861344241 46.9198622829849299 425.4805511811022711 48.1889763779527627 425.4805511811022711 c
+h
+f
+BT
+/F2 8 Tf
+9.1999999999999993 TL
+1. g
+53.8582677165354369 413.8585039370078107 Td
+(PREFERENCE 3 \(THIS PROJECT\)) Tj
+ET
+BT
+/F1 8.5 Tf
+9.7749999999999986 TL
+0.322 0.361 0.439 rg
+201.2598425196850656 413.8585039370078107 Td
+(Academic Automation & Applied Security   |   Novelty: 8.7 / 10) Tj
+ET
+BT
+/F2 11.3 Tf
+12.9949999999999992 TL
+0.118 0.176 0.353 rg
+45.354330708661422 399.9687401574802266 Td
+(A Human-in-the-Loop Multi-Agent Framework for Statistical Evaluator Moderation, Statutory) Tj
+T* (Ordinance Condonation, and Cryptographically Notarized Academic Transcripts) Tj
+ET
+0.12 0.18 0.35 RG
+1.4173228346456694 w
+45.354330708661422 366.8033858267716028 m
+549.9212598425197029 366.8033858267716028 l
+S
+0.5669291338582678 w
+BT
+/F2 9.5 Tf
+10.9249999999999989 TL
+0.118 0.176 0.353 rg
+56.6929133858267775 349.795511811023573 Td
+(1. The Problem \(In Simple Words\):) Tj
+ET
+BT
+/F1 9.2 Tf
+10.5799999999999983 TL
+0.102 0.122 0.212 rg
+56.6929133858267775 335.6222834645668627 Td
+(When colleges prepare exam results in Excel, three common mistakes happen: \(1\) blank unentered marks get treated) Tj
+T* (as 0 \(absent\), \(2\) one teacher grades very strictly while another division's teacher grades leniently, and \(3\) applying) Tj
+T* (college grace-mark rules \(Ordinance 0.4\) and checking if a marksheet was tampered with is slow and manual.) Tj
+ET
+BT
+/F2 9.5 Tf
+10.9249999999999989 TL
+0.118 0.176 0.353 rg
+56.6929133858267775 289.1340944881889072 Td
+(2. Our Simple Solution:) Tj
+ET
+BT
+/F1 9.2 Tf
+10.5799999999999983 TL
+0.102 0.122 0.212 rg
+56.6929133858267775 274.9608661417322537 Td
+(Directly built on our Department Automation architecture: \(1\) check missing vs. absent marks, \(2\) apply exact) Tj
+T* (grace-mark rules automatically, \(3\) compare average marks across divisions to warn the HOD if one division was) Tj
+T* (graded unfairly, \(4\) pause for HOD digital approval, and \(5\) seal final marksheets with a digital signature + QR code.) Tj
+ET
+BT
+/F2 9.5 Tf
+10.9249999999999989 TL
+0.42 0.153 0.216 rg
+56.6929133858267775 228.4726771653541846 Td
+(3. Why It Is New & Technical:) Tj
+ET
+BT
+/F1 9.2 Tf
+10.5799999999999983 TL
+0.102 0.122 0.212 rg
+56.6929133858267775 214.2994488188975311 Td
+(Brings together strict university rule logic, statistical fairness checking across teachers, human HOD approval, and) Tj
+T* (tamper-proof Ed25519 QR verification in one automated system.) Tj
+ET
+BT
+/F2 9.5 Tf
+10.9249999999999989 TL
+0.118 0.176 0.353 rg
+56.6929133858267775 180.2837007874014716 Td
+(4. How We Test & Prove Results:) Tj
+ET
+BT
+/F1 9.2 Tf
+10.5799999999999983 TL
+0.102 0.122 0.212 rg
+56.6929133858267775 166.1104724409448181 Td
+(Compare manual Excel result compilation vs. our pipeline on multi-division datasets: time saved, 100% grace-rule) Tj
+T* (accuracy, bias-detection accuracy, and QR verification speed.) Tj
+ET
+0.83 0.82 0.78 RG
+45.354330708661422 359.7167716535432191 504.5669291338583093 -227.6220472440945457 re
+S
+0.83 0.82 0.78 RG
+45.354330708661422 36.8506299212597312 m
+549.9212598425197029 36.8506299212597312 l
+S
+BT
+/F1 8.5 Tf
+9.7749999999999986 TL
+0.322 0.361 0.439 rg
+45.354330708661422 22.6774015748030706 Td
+(BE Final Year Research Paper — Topic Proposal Summary) Tj
+ET
+BT
+/F1 8.5 Tf
+9.7749999999999986 TL
+0.322 0.361 0.439 rg
+506.7412598425196961 22.6774015748030706 Td
+(Page 2 of 2) Tj
+ET
+endstream
+endobj
+1 0 obj
+<</Type /Pages
+/Kids [3 0 R 5 0 R ]
+/Count 2
+>>
+endobj
+7 0 obj
+<<
+/Type /Font
+/BaseFont /Helvetica
+/Subtype /Type1
+/Encoding /WinAnsiEncoding
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+8 0 obj
+<<
+/Type /Font
+/BaseFont /Helvetica-Bold
+/Subtype /Type1
+/Encoding /WinAnsiEncoding
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+9 0 obj
+<<
+/Type /Font
+/BaseFont /Helvetica-Oblique
+/Subtype /Type1
+/Encoding /WinAnsiEncoding
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+10 0 obj
+<<
+/Type /Font
+/BaseFont /Helvetica-BoldOblique
+/Subtype /Type1
+/Encoding /WinAnsiEncoding
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+11 0 obj
+<<
+/Type /Font
+/BaseFont /Courier
+/Subtype /Type1
+/Encoding /WinAnsiEncoding
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+12 0 obj
+<<
+/Type /Font
+/BaseFont /Courier-Bold
+/Subtype /Type1
+/Encoding /WinAnsiEncoding
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+13 0 obj
+<<
+/Type /Font
+/BaseFont /Courier-Oblique
+/Subtype /Type1
+/Encoding /WinAnsiEncoding
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+14 0 obj
+<<
+/Type /Font
+/BaseFont /Courier-BoldOblique
+/Subtype /Type1
+/Encoding /WinAnsiEncoding
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+15 0 obj
+<<
+/Type /Font
+/BaseFont /Times-Roman
+/Subtype /Type1
+/Encoding /WinAnsiEncoding
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+16 0 obj
+<<
+/Type /Font
+/BaseFont /Times-Bold
+/Subtype /Type1
+/Encoding /WinAnsiEncoding
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+17 0 obj
+<<
+/Type /Font
+/BaseFont /Times-Italic
+/Subtype /Type1
+/Encoding /WinAnsiEncoding
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+18 0 obj
+<<
+/Type /Font
+/BaseFont /Times-BoldItalic
+/Subtype /Type1
+/Encoding /WinAnsiEncoding
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+19 0 obj
+<<
+/Type /Font
+/BaseFont /ZapfDingbats
+/Subtype /Type1
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+20 0 obj
+<<
+/Type /Font
+/BaseFont /Symbol
+/Subtype /Type1
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+2 0 obj
+<<
+/ProcSet [/PDF /Text /ImageB /ImageC /ImageI]
+/Font <<
+/F1 7 0 R
+/F2 8 0 R
+/F3 9 0 R
+/F4 10 0 R
+/F5 11 0 R
+/F6 12 0 R
+/F7 13 0 R
+/F8 14 0 R
+/F9 15 0 R
+/F10 16 0 R
+/F11 17 0 R
+/F12 18 0 R
+/F13 19 0 R
+/F14 20 0 R
+>>
+/XObject <<
+>>
+>>
+endobj
+21 0 obj
+<<
+/Producer (jsPDF 4.2.1)
+/CreationDate (D:20261206103028+05'30')
+>>
+endobj
+22 0 obj
+<<
+/Type /Catalog
+/Pages 1 0 R
+/OpenAction [3 0 R /FitH null]
+/PageLayout /OneColumn
+>>
+endobj
+xref
+0 23
+0000000000 65535 f 
+0000016029 00000 n 
+0000017854 00000 n 
+0000000015 00000 n 
+0000000152 00000 n 
+0000007709 00000 n 
+0000007846 00000 n 
+0000016092 00000 n 
+0000016217 00000 n 
+0000016347 00000 n 
+0000016480 00000 n 
+0000016618 00000 n 
+0000016742 00000 n 
+0000016871 00000 n 
+0000017003 00000 n 
+0000017139 00000 n 
+0000017267 00000 n 
+0000017394 00000 n 
+0000017523 00000 n 
+0000017656 00000 n 
+0000017758 00000 n 
+0000018104 00000 n 
+0000018190 00000 n 
+trailer
+<<
+/Size 23
+/Root 22 0 R
+/Info 21 0 R
+/ID [ <AA6FC770178B9211CCD4CB9ED2EC0C6F> <AA6FC770178B9211CCD4CB9ED2EC0C6F> ]
+>>
+startxref
+18294
+%%EOF

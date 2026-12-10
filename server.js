@@ -23,6 +23,7 @@ const feedbackRoutes    = require('./routes/feedback');
 const notificationRoutes = require('./routes/notifications');
 const timetableRoutes    = require('./routes/timetable');
 const attendanceRoutes   = require('./routes/attendance');
+const labTrackerRoutes   = require('./routes/labTracker');
 const bookingRoutes      = require('./routes/bookings');
 const examPlannerRoutes  = require('./routes/examPlanner');
 const whatsappService    = require('./services/whatsappService');
@@ -98,6 +99,7 @@ app.use('/api/feedback',     feedbackRoutes);
 app.use('/api/notifications', notificationRoutes);
 app.use('/api/timetable',    timetableRoutes);
 app.use('/api/attendance',   attendanceRoutes);
+app.use('/api/lab-tracker',  labTrackerRoutes);
 app.use('/api/bookings',     bookingRoutes);
 app.use('/api/exam-planner', examPlannerRoutes);
 

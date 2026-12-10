@@ -23,24 +23,28 @@ async function importTESem5Marks() {
       { name: 'Elective I - Internet of Things (IOT)', code: 'CE505_IOT', semester: 5, credits: 3, max_cie: 30, max_practical: 0, max_end_sem: 70, has_practical: false, type: 'theory' },
       { name: 'Elective I - Human Computer Interface (HCI)', code: 'CE505_HCI', semester: 5, credits: 3, max_cie: 30, max_practical: 0, max_end_sem: 70, has_practical: false, type: 'theory' },
       { name: 'Elective I - Distributed Systems (DS)', code: 'CE505_DS', semester: 5, credits: 3, max_cie: 30, max_practical: 0, max_end_sem: 70, has_practical: false, type: 'theory' },
-      { name: 'Database Management Systems Lab (DBMSL)', code: 'CE506_DBMSL', semester: 5, credits: 2, max_cie: 0, max_practical: 25, max_end_sem: 0, has_practical: true, type: 'practical' },
-      { name: 'Computer Networks & Security Lab (CNSL)', code: 'CE507_CNSL', semester: 5, credits: 2, max_cie: 0, max_practical: 25, max_end_sem: 0, has_practical: true, type: 'practical' },
-      { name: 'Laboratory Practice I (LP 1)', code: 'CE508_LP1', semester: 5, credits: 2, max_cie: 0, max_practical: 25, max_end_sem: 0, has_practical: true, type: 'practical' },
-      { name: 'Seminar', code: 'CE509_SEM', semester: 5, credits: 1, max_cie: 0, max_practical: 50, max_end_sem: 0, has_practical: true, type: 'practical' },
+      { name: 'Database Management Systems Lab (DBMSL)', code: 'CE506_DBMSL', semester: 5, credits: 2, max_cie: 0, max_practical: 25, max_end_sem: 0, max_tw: 25, max_pr: 25, max_oral: 0, max_total: 50, has_practical: true, type: 'practical' },
+      { name: 'Computer Networks & Security Lab (CNSL)', code: 'CE507_CNSL', semester: 5, credits: 1, max_cie: 0, max_practical: 25, max_end_sem: 0, max_tw: 25, max_pr: 0, max_oral: 25, max_total: 50, has_practical: true, type: 'practical' },
+      { name: 'Laboratory Practice I (LP 1)', code: 'CE508_LP1', semester: 5, credits: 2, max_cie: 0, max_practical: 25, max_end_sem: 0, max_tw: 25, max_pr: 25, max_oral: 0, max_total: 50, has_practical: true, type: 'practical' },
+      { name: 'Seminar', code: 'CE509_SEM', semester: 5, credits: 1, max_cie: 0, max_practical: 50, max_end_sem: 0, max_tw: 50, max_pr: 0, max_oral: 0, max_total: 50, has_practical: true, type: 'practical' },
     ];
 
     const subjectMap = {};
     for (const sub of subjectsData) {
       const res = await client.query(
-        `INSERT INTO subjects (name, code, semester, credits, department, max_cie, max_practical, max_end_sem, has_practical, subject_type)
-         VALUES ($1, $2, $3, $4, 'Computer Engineering', $5, $6, $7, $8, $9)
+        `INSERT INTO subjects (name, code, semester, credits, department, max_cie, max_practical, max_end_sem, max_tw, max_pr, max_oral, max_total, has_practical, subject_type)
+         VALUES ($1, $2, $3, $4, 'Computer Engineering', $5, $6, $7, $8, $9, $10, $11, $12, $13)
          ON CONFLICT (code) DO UPDATE SET 
            name = EXCLUDED.name, 
            credits = EXCLUDED.credits, 
+           max_tw = EXCLUDED.max_tw,
+           max_pr = EXCLUDED.max_pr,
+           max_oral = EXCLUDED.max_oral,
+           max_total = EXCLUDED.max_total,
            subject_type = EXCLUDED.subject_type,
            has_practical = EXCLUDED.has_practical
          RETURNING id`,
-        [sub.name, sub.code, sub.semester, sub.credits, sub.max_cie, sub.max_practical, sub.max_end_sem, sub.has_practical, sub.type]
+        [sub.name, sub.code, sub.semester, sub.credits, sub.max_cie, sub.max_practical, sub.max_end_sem, sub.max_tw || 0, sub.max_pr || 0, sub.max_oral || 0, sub.max_total || 100, sub.has_practical, sub.type]
       );
       subjectMap[sub.code] = res.rows[0].id;
     }

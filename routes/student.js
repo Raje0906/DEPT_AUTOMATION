@@ -101,7 +101,8 @@ router.get('/results/:semester', async (req, res) => {
               et.id AS exam_type_id, et.code AS exam_code, et.name AS exam_name,
               et.category AS exam_category, et.has_result_impact, et.default_max_marks,
               s.id AS subject_id, s.name AS subject_name, s.code AS subject_code,
-              s.credits, s.subject_type, s.has_practical, s.max_practical
+              s.credits, s.subject_type, s.has_practical, s.max_cie, s.max_end_sem,
+              s.max_practical, s.max_tw, s.max_pr, s.max_oral, s.max_total
        FROM student_exam_marks sem
        JOIN subjects s ON s.id = sem.subject_id
        JOIN exam_types et ON et.id = sem.exam_type_id
@@ -135,7 +136,13 @@ router.get('/results/:semester', async (req, res) => {
             credits: row.credits,
             subject_type: row.subject_type,
             has_practical: row.has_practical,
-            max_practical: row.max_practical
+            max_cie: row.max_cie,
+            max_end_sem: row.max_end_sem,
+            max_practical: row.max_practical,
+            max_tw: row.max_tw,
+            max_pr: row.max_pr,
+            max_oral: row.max_oral,
+            max_total: row.max_total
           },
           examRows: []
         };
@@ -195,7 +202,8 @@ router.get('/results', async (req, res) => {
       `SELECT sem.id, sem.marks_obtained, sem.is_absent, sem.status,
               et.id AS exam_type_id, et.code AS exam_code, et.name AS exam_name,
               s.id AS subject_id, s.name AS subject_name, s.code AS subject_code,
-              s.credits, s.subject_type, s.has_practical, s.max_practical
+              s.credits, s.subject_type, s.has_practical, s.max_cie, s.max_end_sem,
+              s.max_practical, s.max_tw, s.max_pr, s.max_oral, s.max_total
        FROM student_exam_marks sem
        JOIN subjects s ON s.id = sem.subject_id
        JOIN exam_types et ON et.id = sem.exam_type_id
@@ -215,7 +223,13 @@ router.get('/results', async (req, res) => {
             credits: row.credits,
             subject_type: row.subject_type,
             has_practical: row.has_practical,
-            max_practical: row.max_practical
+            max_cie: row.max_cie,
+            max_end_sem: row.max_end_sem,
+            max_practical: row.max_practical,
+            max_tw: row.max_tw,
+            max_pr: row.max_pr,
+            max_oral: row.max_oral,
+            max_total: row.max_total
           },
           examRows: []
         };
@@ -245,7 +259,7 @@ router.get('/results', async (req, res) => {
           academic_year: '2026-27',
           subjects: [],
           sgpa: 0,
-          totalCredits: 22,
+          totalCredits: 21,
           earnedCredits: 0,
           published: false,
           message: 'No data entered yet'

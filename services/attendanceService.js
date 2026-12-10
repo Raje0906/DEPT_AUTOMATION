@@ -216,7 +216,7 @@ async function getFacultyTodaySchedule({ facultyId, dateStr, academicYear = '202
   const targetDate = dateStr || getTodayDateString();
   const dayOfWeek = getIsoDayOfWeek(targetDate);
 
-  const [holidayRes, slotsRes] = await Promise.all([
+  const [holidayRes, slotsRes, incomingProxyRes] = await Promise.all([
     ttlCache.getOrSet(`holidays:${academicYear}:${targetDate}`, REFERENCE_TTL_MS, async () => {
       const r = await pool.query(
         `SELECT id, title, applies_to_division
@@ -227,7 +227,8 @@ async function getFacultyTodaySchedule({ facultyId, dateStr, academicYear = '202
       return r.rows;
     }),
     pool.query(
-      `SELECT ts.*,
+      `SELECT DISTINCT ON (ts.id)
+              ts.*,
               sub.code AS subject_code,
               sub.name AS subject_name,
               f.employee_id AS primary_faculty_abbr,
@@ -237,21 +238,76 @@ async function getFacultyTodaySchedule({ facultyId, dateStr, academicYear = '202
               sess.topic_covered,
               sess.marked_by_faculty_id,
               sess.created_at AS session_created_at,
-              sess.updated_at AS session_updated_at
+              sess.updated_at AS session_updated_at,
+              lpr.id AS proxy_request_id,
+              lpr.status AS proxy_status,
+              lpr.request_mode AS proxy_mode,
+              lpr.reason AS proxy_reason,
+              lpr.requested_by_faculty_id,
+              lpr.accepted_by_faculty_id,
+              af.employee_id AS proxy_covered_by_abbr,
+              au.name AS proxy_covered_by_name,
+              CASE
+                WHEN lpr.status = 'ACCEPTED' AND lpr.accepted_by_faculty_id = $1 THEN TRUE
+                WHEN sw.status = 'ACCEPTED' AND sw.swap_slot_id = ts.id AND sw.requested_by_faculty_id = $1 THEN TRUE
+                ELSE FALSE
+              END AS is_proxy_for,
+              COALESCE(rf.employee_id, srf.employee_id) AS proxy_from_abbr,
+              COALESCE(ru.name, sru.name) AS proxy_from_name
        FROM timetable_slots ts
        LEFT JOIN subjects sub ON sub.id = ts.subject_id
        LEFT JOIN faculty f ON f.id = ts.faculty_id
        LEFT JOIN users u ON u.id = f.user_id
        LEFT JOIN attendance_sessions sess
          ON sess.timetable_slot_id = ts.id AND sess.session_date = $2
+       LEFT JOIN lecture_proxy_requests lpr
+         ON lpr.timetable_slot_id = ts.id
+        AND lpr.target_date = $2
+        AND lpr.status IN ('PENDING', 'ACCEPTED')
+       LEFT JOIN faculty af ON af.id = lpr.accepted_by_faculty_id
+       LEFT JOIN users au ON au.id = af.user_id
+       LEFT JOIN faculty rf ON rf.id = lpr.requested_by_faculty_id
+       LEFT JOIN users ru ON ru.id = rf.user_id
+       LEFT JOIN lecture_proxy_requests sw
+         ON sw.swap_slot_id = ts.id
+        AND sw.swap_date = $2
+        AND sw.request_mode = 'SWAP'
+        AND sw.status = 'ACCEPTED'
+       LEFT JOIN faculty srf ON srf.id = sw.accepted_by_faculty_id
+       LEFT JOIN users sru ON sru.id = srf.user_id
        WHERE ts.academic_year = $3
-         AND ts.day_of_week = $4
          AND ts.is_active = TRUE
-         AND (ts.faculty_id = $1 OR $1 = ANY(ts.co_faculty_ids))
-       ORDER BY ts.slot_number ASC, ts.lab_batch ASC`,
+         AND (
+           (ts.day_of_week = $4 AND (ts.faculty_id = $1 OR $1 = ANY(ts.co_faculty_ids)))
+           OR (lpr.status = 'ACCEPTED' AND lpr.accepted_by_faculty_id = $1)
+           OR (sw.status = 'ACCEPTED' AND sw.requested_by_faculty_id = $1)
+         )
+       ORDER BY ts.id, ts.slot_number ASC, ts.lab_batch ASC`,
       [facultyId, targetDate, academicYear, dayOfWeek]
     ),
+    pool.query(
+      `SELECT lpr.id, lpr.timetable_slot_id, lpr.target_date, lpr.request_mode, lpr.reason, lpr.status,
+              lpr.swap_slot_id, lpr.swap_date,
+              ts.subject_label, ts.division, ts.lab_batch, ts.start_time, ts.end_time, ts.room_no, ts.session_type,
+              sub.name AS subject_name,
+              rf.employee_id AS requester_abbr, ru.name AS requester_name,
+              ss.subject_label AS swap_subject_label, ss.division AS swap_division,
+              ss.start_time AS swap_start_time, ss.end_time AS swap_end_time
+       FROM lecture_proxy_requests lpr
+       JOIN timetable_slots ts ON ts.id = lpr.timetable_slot_id
+       LEFT JOIN subjects sub ON sub.id = ts.subject_id
+       JOIN faculty rf ON rf.id = lpr.requested_by_faculty_id
+       JOIN users ru ON ru.id = rf.user_id
+       LEFT JOIN timetable_slots ss ON ss.id = lpr.swap_slot_id
+       WHERE lpr.status = 'PENDING'
+         AND lpr.target_date >= CURRENT_DATE - INTERVAL '1 day'
+         AND (lpr.target_faculty_id = $1 OR $1 = ANY(lpr.candidate_faculty_ids))
+       ORDER BY lpr.target_date ASC, ts.start_time ASC`,
+      [facultyId]
+    ),
   ]);
+
+  slotsRes.rows.sort((a, b) => (a.slot_number - b.slot_number) || String(a.lab_batch).localeCompare(String(b.lab_batch)));
 
   // Fetch all needed rosters & existing session records in parallel
   const uniqueRosterKeys = new Map();
@@ -310,6 +366,7 @@ async function getFacultyTodaySchedule({ facultyId, dateStr, academicYear = '202
     holidays: holidayRes,
     slots,
     rosters: Object.fromEntries(rosterCache.entries()),
+    incoming_proxy_requests: incomingProxyRes.rows,
   };
 }
 

@@ -1305,6 +1305,113 @@ async function runMigrations() {
       CREATE INDEX IF NOT EXISTS idx_proj_psched_rows_sched ON project_presentation_schedule_rows(schedule_id);
       CREATE INDEX IF NOT EXISTS idx_proj_psched_rows_guide ON project_presentation_schedule_rows(guide_id);
 
+      -- ─── SMART LECTURE SWAP & PROXY REQUESTS ────────────────────────────────
+      CREATE TABLE IF NOT EXISTS lecture_proxy_requests (
+        id                      SERIAL PRIMARY KEY,
+        timetable_slot_id       INTEGER NOT NULL REFERENCES timetable_slots(id) ON DELETE CASCADE,
+        target_date             DATE NOT NULL,
+        requested_by_faculty_id INTEGER NOT NULL REFERENCES faculty(id) ON DELETE CASCADE,
+        target_faculty_id       INTEGER REFERENCES faculty(id) ON DELETE SET NULL,
+        candidate_faculty_ids   INTEGER[] DEFAULT '{}',
+        accepted_by_faculty_id  INTEGER REFERENCES faculty(id) ON DELETE SET NULL,
+        request_mode            VARCHAR(20) NOT NULL DEFAULT 'PROXY'
+                                CHECK (request_mode IN ('PROXY', 'SWAP')),
+        swap_slot_id            INTEGER REFERENCES timetable_slots(id) ON DELETE SET NULL,
+        swap_date               DATE,
+        reason                  VARCHAR(200) DEFAULT 'Absent / On Duty',
+        status                  VARCHAR(20) NOT NULL DEFAULT 'PENDING'
+                                CHECK (status IN ('PENDING', 'ACCEPTED', 'DECLINED', 'CANCELLED', 'EXPIRED')),
+        responded_by_faculty_id INTEGER REFERENCES faculty(id) ON DELETE SET NULL,
+        responded_at            TIMESTAMPTZ,
+        created_at              TIMESTAMPTZ DEFAULT NOW()
+      );
+
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_proxy_active_slot_date
+        ON lecture_proxy_requests(timetable_slot_id, target_date)
+        WHERE status IN ('PENDING', 'ACCEPTED');
+      CREATE INDEX IF NOT EXISTS idx_proxy_target_date
+        ON lecture_proxy_requests(target_date, status);
+      CREATE INDEX IF NOT EXISTS idx_proxy_requester
+        ON lecture_proxy_requests(requested_by_faculty_id, target_date);
+
+      -- ─── LAB EXPERIMENT & TERM-WORK TRACKER ─────────────────────────────────
+      CREATE TABLE IF NOT EXISTS lab_tw_configs (
+        id                SERIAL PRIMARY KEY,
+        subject_id        INTEGER NOT NULL REFERENCES subjects(id) ON DELETE CASCADE,
+        division          VARCHAR(30) NOT NULL,
+        semester          INTEGER NOT NULL CHECK (semester BETWEEN 1 AND 8),
+        academic_year     VARCHAR(20) NOT NULL DEFAULT '2026-27',
+        attendance_weight NUMERIC(5,2) NOT NULL DEFAULT 5,
+        experiment_weight NUMERIC(5,2) NOT NULL DEFAULT 7,
+        assignment_weight NUMERIC(5,2) NOT NULL DEFAULT 7,
+        timely_weight     NUMERIC(5,2) NOT NULL DEFAULT 6,
+        updated_by        INTEGER REFERENCES faculty(id) ON DELETE SET NULL,
+        updated_at        TIMESTAMPTZ DEFAULT NOW(),
+        UNIQUE (subject_id, division, semester, academic_year)
+      );
+
+      CREATE TABLE IF NOT EXISTS lab_tasks (
+        id            SERIAL PRIMARY KEY,
+        subject_id    INTEGER NOT NULL REFERENCES subjects(id) ON DELETE CASCADE,
+        division      VARCHAR(30) NOT NULL,
+        semester      INTEGER NOT NULL CHECK (semester BETWEEN 1 AND 8),
+        academic_year VARCHAR(20) NOT NULL DEFAULT '2026-27',
+        task_type     VARCHAR(20) NOT NULL DEFAULT 'EXPERIMENT'
+                      CHECK (task_type IN ('EXPERIMENT', 'ASSIGNMENT')),
+        task_no       INTEGER NOT NULL DEFAULT 1,
+        title         VARCHAR(255) NOT NULL,
+        description   TEXT DEFAULT '',
+        max_marks     NUMERIC(5,2) NOT NULL DEFAULT 10,
+        b1_due_date   DATE,
+        b2_due_date   DATE,
+        b3_due_date   DATE,
+        created_by    INTEGER REFERENCES faculty(id) ON DELETE SET NULL,
+        created_at    TIMESTAMPTZ DEFAULT NOW(),
+        UNIQUE (subject_id, division, semester, academic_year, task_type, task_no)
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_lab_tasks_scope
+        ON lab_tasks(subject_id, division, semester, academic_year);
+
+      CREATE TABLE IF NOT EXISTS lab_task_submissions (
+        id                    SERIAL PRIMARY KEY,
+        task_id               INTEGER NOT NULL REFERENCES lab_tasks(id) ON DELETE CASCADE,
+        student_id            INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+        status                VARCHAR(20) NOT NULL DEFAULT 'PENDING'
+                              CHECK (status IN ('PENDING', 'SUBMITTED', 'CHECKED', 'RETURNED')),
+        submitted_date        DATE,
+        is_on_time            BOOLEAN,
+        marks_obtained        NUMERIC(5,2),
+        remarks               VARCHAR(255) DEFAULT '',
+        file_name             VARCHAR(255),
+        file_mime             VARCHAR(100),
+        file_size             INTEGER,
+        file_data             BYTEA,
+        submission_url        VARCHAR(500) DEFAULT '',
+        student_note          TEXT DEFAULT '',
+        handwriting_status    VARCHAR(40),
+        handwriting_note      VARCHAR(255),
+        checked_by_faculty_id INTEGER REFERENCES faculty(id) ON DELETE SET NULL,
+        checked_at            TIMESTAMPTZ,
+        updated_at            TIMESTAMPTZ DEFAULT NOW(),
+        UNIQUE (task_id, student_id)
+      );
+
+      ALTER TABLE lab_task_submissions ADD COLUMN IF NOT EXISTS file_name VARCHAR(255);
+      ALTER TABLE lab_task_submissions ADD COLUMN IF NOT EXISTS file_mime VARCHAR(100);
+      ALTER TABLE lab_task_submissions ADD COLUMN IF NOT EXISTS file_size INTEGER;
+      ALTER TABLE lab_task_submissions ADD COLUMN IF NOT EXISTS file_data BYTEA;
+      ALTER TABLE lab_task_submissions ADD COLUMN IF NOT EXISTS submission_url VARCHAR(500) DEFAULT '';
+      ALTER TABLE lab_task_submissions ADD COLUMN IF NOT EXISTS student_note TEXT DEFAULT '';
+      ALTER TABLE lab_task_submissions ADD COLUMN IF NOT EXISTS handwriting_status VARCHAR(40);
+      ALTER TABLE lab_task_submissions ADD COLUMN IF NOT EXISTS handwriting_note VARCHAR(255);
+      ALTER TABLE lab_task_submissions DROP CONSTRAINT IF EXISTS lab_task_submissions_status_check;
+      ALTER TABLE lab_task_submissions ADD CONSTRAINT lab_task_submissions_status_check
+        CHECK (status IN ('PENDING', 'SUBMITTED', 'CHECKED', 'RETURNED'));
+
+      CREATE INDEX IF NOT EXISTS idx_lab_sub_student ON lab_task_submissions(student_id);
+      CREATE INDEX IF NOT EXISTS idx_lab_sub_task ON lab_task_submissions(task_id);
+
       -- ─── CLASSROOM, LAB, SEMINAR HALL & HARDWARE KIT BOOKINGS ────────────────
       CREATE TABLE IF NOT EXISTS department_resources (
         id         SERIAL PRIMARY KEY,
