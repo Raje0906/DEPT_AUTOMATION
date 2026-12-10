@@ -2,6 +2,27 @@ import React, { useState, useEffect } from 'react';
 import api from '../api/axios';
 import toast from 'react-hot-toast';
 
+function WhatsAppPreviewBubble({ title, message, author }) {
+  return (
+    <div className="p-3 bg-[#EFEAE2] rounded-lg border border-emerald-300/60 shadow-2xs">
+      <p className="text-[10px] font-bold text-emerald-950 uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
+        <span>💬</span> WhatsApp Message Format Preview:
+      </p>
+      <div className="bg-white p-3 rounded-lg shadow-xs text-xs font-sans text-slate-800 space-y-2 border-l-4 border-emerald-600">
+        <p className="font-bold text-slate-900">
+          📢 *DEPARTMENT NOTICE: {(title || 'DEPARTMENT ALERT').toUpperCase()}*
+        </p>
+        <p className="whitespace-pre-wrap leading-relaxed text-slate-800">
+          {message}
+        </p>
+        <p className="font-bold text-slate-900 pt-1">
+          — *{author || 'Dr.(Mrs.) N. F. Shaikh'}*
+        </p>
+      </div>
+    </div>
+  );
+}
+
 export default function WhatsAppNotifyModal({ isOpen, onClose }) {
   const [status, setStatus] = useState(null);
   const [loadingStatus, setLoadingStatus] = useState(false);
@@ -15,11 +36,21 @@ export default function WhatsAppNotifyModal({ isOpen, onClose }) {
   const [customMsg, setCustomMsg] = useState('Reminder from Department: Please report to the seminar hall for your project review tomorrow.');
   
   // Defaulter state
+  const [defaulterGeneral, setDefaulterGeneral] = useState(true);
+  const [defaulterTitle, setDefaulterTitle] = useState('MONTHLY ATTENDANCE DEFAULTER NOTICE (<75%)');
+  const [defaulterGeneralMsg, setDefaulterGeneralMsg] = useState(
+    'Dear Students, the monthly attendance defaulter list (<75%) has been updated on the portal. Defaulter students must complete remedial tasks and report to their Class Teacher / Mentor immediately to sign the undertaking.'
+  );
   const [defaulterPercent, setDefaulterPercent] = useState('64.5');
   const [subjectShortfall, setSubjectShortfall] = useState('CNS (52%), DBMS (60%)');
 
   // Result state
   const [resultSem, setResultSem] = useState('5');
+  const [resultGeneral, setResultGeneral] = useState(true);
+  const [resultTitle, setResultTitle] = useState('SEMESTER 5 EXAM RESULTS PUBLISHED');
+  const [resultGeneralMsg, setResultGeneralMsg] = useState(
+    'Dear Students, Semester 5 examination results are now published! Log in to the Department Automation Portal to view your subject grades, SGPA, and download your statement of marks.'
+  );
   const [resultSgpa, setResultSgpa] = useState('8.45');
   const [resultStatus, setResultStatus] = useState('FIRST CLASS WITH DISTINCTION');
 
@@ -74,16 +105,19 @@ export default function WhatsAppNotifyModal({ isOpen, onClose }) {
 
     try {
       let res;
+      const effectiveDefaulterGeneral = selectedRecipient === 'ALL' || defaulterGeneral;
+      const effectiveResultGeneral = selectedRecipient === 'ALL' || resultGeneral;
+
       if (selectedRecipient === 'ALL') {
-        // Broadcast
+        // General broadcast message to all whitelisted recipients
         let title = customTitle || 'Department Alert';
         let body = customMsg;
         if (type === 'defaulter') {
-          title = 'Attendance Defaulter Warning (<75%)';
-          body = `Your overall attendance is below 75.0%. Please contact your class mentor immediately to sign your undertaking.`;
+          title = defaulterTitle || 'Monthly Attendance Defaulter Notice (<75%)';
+          body = defaulterGeneralMsg;
         } else if (type === 'result') {
-          title = `Semester ${resultSem} Exam Results Published`;
-          body = `Semester ${resultSem} examination marks have been published. Log into the student portal to review your scorecard.`;
+          title = resultTitle || `Semester ${resultSem} Exam Results Published`;
+          body = resultGeneralMsg;
         }
 
         res = await api.post('/notifications/whatsapp/broadcast', {
@@ -91,14 +125,24 @@ export default function WhatsAppNotifyModal({ isOpen, onClose }) {
           message: body,
           author: customAuthor || 'Dr.(Mrs.) N. F. Shaikh',
         });
-        toast.success(`Broadcast dispatched to all whitelisted recipients!`);
+        toast.success(`General broadcast dispatched to all whitelisted recipients!`);
       } else {
         // Specific whitelisted recipient
-        if (type === 'custom') {
+        if (type === 'custom' || (type === 'defaulter' && effectiveDefaulterGeneral) || (type === 'result' && effectiveResultGeneral)) {
+          const title = type === 'defaulter'
+            ? (defaulterTitle || 'Monthly Attendance Defaulter Notice (<75%)')
+            : type === 'result'
+            ? (resultTitle || `Semester ${resultSem} Exam Results Published`)
+            : (customTitle || 'Department Alert');
+          const body = type === 'defaulter'
+            ? defaulterGeneralMsg
+            : type === 'result'
+            ? resultGeneralMsg
+            : customMsg;
           res = await api.post('/notifications/whatsapp/send-notice', {
             enrollment_no: selectedRecipient,
-            title: customTitle || 'Department Alert',
-            message: customMsg,
+            title,
+            message: body,
             author: customAuthor || 'Dr.(Mrs.) N. F. Shaikh',
           });
         } else if (type === 'defaulter') {
@@ -106,7 +150,7 @@ export default function WhatsAppNotifyModal({ isOpen, onClose }) {
             enrollment_no: selectedRecipient,
             overallPercentage: parseFloat(defaulterPercent),
             shortfalls: [
-              { code: 'Shortfalls', percentage: defaulterPercent, attended: 'Low', total: 'Mandatory' }
+              { code: subjectShortfall || 'Shortfalls', percentage: defaulterPercent, attended: 'Low', total: 'Mandatory' }
             ],
           });
         } else if (type === 'result') {
@@ -269,7 +313,7 @@ export default function WhatsAppNotifyModal({ isOpen, onClose }) {
             <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
               Notification Template Type:
             </label>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               <button
                 type="button"
                 onClick={() => setType('custom')}
@@ -349,74 +393,166 @@ export default function WhatsAppNotifyModal({ isOpen, onClose }) {
               </div>
 
               {/* WhatsApp Live Preview Bubble */}
-              <div className="p-3 bg-[#EFEAE2] rounded-lg border border-emerald-300/60 shadow-2xs">
-                <p className="text-[10px] font-bold text-emerald-950 uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
-                  <span>💬</span> WhatsApp Message Format Preview:
-                </p>
-                <div className="bg-white p-3 rounded-lg shadow-xs text-xs font-sans text-slate-800 space-y-2 border-l-4 border-emerald-600">
-                  <p className="font-bold text-slate-900">
-                    📢 *DEPARTMENT NOTICE: {(customTitle || 'DEPARTMENT ALERT').toUpperCase()}*
-                  </p>
-                  <p className="whitespace-pre-wrap leading-relaxed text-slate-800">
-                    {customMsg}
-                  </p>
-                  <p className="font-bold text-slate-900 pt-1">
-                    — *{customAuthor || 'Dr.(Mrs.) N. F. Shaikh'}*
-                  </p>
-                </div>
-              </div>
+              <WhatsAppPreviewBubble
+                title={customTitle}
+                message={customMsg}
+                author={customAuthor}
+              />
             </div>
           )}
 
           {type === 'defaulter' && (
             <div className="space-y-3 bg-amber-50/50 p-3 rounded-lg border border-amber-200">
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
-                    Attendance Percentage (%):
-                  </label>
-                  <input
-                    type="number"
-                    step="0.1"
-                    value={defaulterPercent}
-                    onChange={(e) => setDefaulterPercent(e.target.value)}
-                    className="w-full text-xs border border-gray-300 rounded p-2 bg-white"
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-amber-200/70">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-amber-900">
+                  {selectedRecipient === 'ALL' ? '📢 Broadcasting General Notice to All' : 'Recipient Mode'}
+                </span>
+                <div className="flex gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => { setDefaulterGeneral(true); setSelectedRecipient('ALL'); }}
+                    className={`px-2.5 py-1 text-[11px] font-semibold rounded border cursor-pointer ${
+                      selectedRecipient === 'ALL' || defaulterGeneral
+                        ? 'bg-amber-700 text-white border-amber-700'
+                        : 'bg-white text-slate-700 border-gray-300'
+                    }`}
+                  >
+                    📢 General Msg to All
+                  </button>
+                  {selectedRecipient !== 'ALL' && (
+                    <button
+                      type="button"
+                      onClick={() => setDefaulterGeneral(false)}
+                      className={`px-2.5 py-1 text-[11px] font-semibold rounded border cursor-pointer ${
+                        !defaulterGeneral
+                          ? 'bg-rose-700 text-white border-rose-700'
+                          : 'bg-white text-slate-700 border-gray-300'
+                      }`}
+                    >
+                      👤 Personalized (%)
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {selectedRecipient === 'ALL' || defaulterGeneral ? (
+                <div className="space-y-3">
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
+                      General Notice Title:
+                    </label>
+                    <input
+                      type="text"
+                      value={defaulterTitle}
+                      onChange={(e) => setDefaulterTitle(e.target.value)}
+                      className="w-full text-xs border border-gray-300 rounded p-2 bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
+                      General Defaulter Message to All:
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={defaulterGeneralMsg}
+                      onChange={(e) => setDefaulterGeneralMsg(e.target.value)}
+                      className="w-full text-xs border border-gray-300 rounded-lg p-2.5 bg-white"
+                    />
+                  </div>
+                  <WhatsAppPreviewBubble
+                    title={defaulterTitle}
+                    message={defaulterGeneralMsg}
+                    author={customAuthor}
                   />
                 </div>
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
-                    Defaulter Tier:
-                  </label>
-                  <div className="p-2 text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded">
-                    HIGH RISK (&lt; 75%)
+              ) : (
+                <>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
+                        Attendance Percentage (%):
+                      </label>
+                      <input
+                        type="number"
+                        step="0.1"
+                        value={defaulterPercent}
+                        onChange={(e) => setDefaulterPercent(e.target.value)}
+                        className="w-full text-xs border border-gray-300 rounded p-2 bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
+                        Defaulter Tier:
+                      </label>
+                      <div className="p-2 text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded">
+                        HIGH RISK (&lt; 75%)
+                      </div>
+                    </div>
                   </div>
-                </div>
-              </div>
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
-                  Subjects with Shortfall:
-                </label>
-                <input
-                  type="text"
-                  value={subjectShortfall}
-                  onChange={(e) => setSubjectShortfall(e.target.value)}
-                  className="w-full text-xs border border-gray-300 rounded p-2 bg-white"
-                  placeholder="e.g. CNS (52%), DBMS (60%)"
-                />
-              </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
+                      Subjects with Shortfall:
+                    </label>
+                    <input
+                      type="text"
+                      value={subjectShortfall}
+                      onChange={(e) => setSubjectShortfall(e.target.value)}
+                      className="w-full text-xs border border-gray-300 rounded p-2 bg-white"
+                      placeholder="e.g. CNS (52%), DBMS (60%)"
+                    />
+                  </div>
+                </>
+              )}
             </div>
           )}
 
           {type === 'result' && (
             <div className="space-y-3 bg-blue-50/50 p-3 rounded-lg border border-blue-200">
-              <div className="grid grid-cols-2 gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-blue-200/70">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-blue-900">
+                  {selectedRecipient === 'ALL' ? '📢 Broadcasting General Announcement to All' : 'Recipient Mode'}
+                </span>
+                <div className="flex gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => { setResultGeneral(true); setSelectedRecipient('ALL'); }}
+                    className={`px-2.5 py-1 text-[11px] font-semibold rounded border cursor-pointer ${
+                      selectedRecipient === 'ALL' || resultGeneral
+                        ? 'bg-blue-700 text-white border-blue-700'
+                        : 'bg-white text-slate-700 border-gray-300'
+                    }`}
+                  >
+                    📢 General Msg to All
+                  </button>
+                  {selectedRecipient !== 'ALL' && (
+                    <button
+                      type="button"
+                      onClick={() => setResultGeneral(false)}
+                      className={`px-2.5 py-1 text-[11px] font-semibold rounded border cursor-pointer ${
+                        !resultGeneral
+                          ? 'bg-indigo-700 text-white border-indigo-700'
+                          : 'bg-white text-slate-700 border-gray-300'
+                      }`}
+                    >
+                      👤 Personalized (SGPA)
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
                     Semester:
                   </label>
                   <select
                     value={resultSem}
-                    onChange={(e) => setResultSem(e.target.value)}
+                    onChange={(e) => {
+                      const sem = e.target.value;
+                      setResultSem(sem);
+                      setResultTitle(`SEMESTER ${sem} EXAM RESULTS PUBLISHED`);
+                      setResultGeneralMsg(`Dear Students, Semester ${sem} examination results are now published! Log in to the Department Automation Portal to view your subject grades, SGPA, and download your statement of marks.`);
+                    }}
                     className="w-full text-xs border border-gray-300 rounded p-2 bg-white"
                   >
                     <option value="3">Semester 3</option>
@@ -427,30 +563,67 @@ export default function WhatsAppNotifyModal({ isOpen, onClose }) {
                     <option value="8">Semester 8</option>
                   </select>
                 </div>
+
+                {!(selectedRecipient === 'ALL' || resultGeneral) ? (
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
+                      SGPA:
+                    </label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      value={resultSgpa}
+                      onChange={(e) => setResultSgpa(e.target.value)}
+                      className="w-full text-xs border border-gray-300 rounded p-2 bg-white"
+                    />
+                  </div>
+                ) : (
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
+                      General Announcement Title:
+                    </label>
+                    <input
+                      type="text"
+                      value={resultTitle}
+                      onChange={(e) => setResultTitle(e.target.value)}
+                      className="w-full text-xs border border-gray-300 rounded p-2 bg-white"
+                    />
+                  </div>
+                )}
+              </div>
+
+              {selectedRecipient === 'ALL' || resultGeneral ? (
+                <div className="space-y-3">
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
+                      General Result Message to All:
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={resultGeneralMsg}
+                      onChange={(e) => setResultGeneralMsg(e.target.value)}
+                      className="w-full text-xs border border-gray-300 rounded-lg p-2.5 bg-white"
+                    />
+                  </div>
+                  <WhatsAppPreviewBubble
+                    title={resultTitle}
+                    message={resultGeneralMsg}
+                    author={customAuthor}
+                  />
+                </div>
+              ) : (
                 <div>
                   <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
-                    SGPA:
+                    Result Status:
                   </label>
                   <input
-                    type="number"
-                    step="0.01"
-                    value={resultSgpa}
-                    onChange={(e) => setResultSgpa(e.target.value)}
+                    type="text"
+                    value={resultStatus}
+                    onChange={(e) => setResultStatus(e.target.value)}
                     className="w-full text-xs border border-gray-300 rounded p-2 bg-white"
                   />
                 </div>
-              </div>
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
-                  Result Status:
-                </label>
-                <input
-                  type="text"
-                  value={resultStatus}
-                  onChange={(e) => setResultStatus(e.target.value)}
-                  className="w-full text-xs border border-gray-300 rounded p-2 bg-white"
-                />
-              </div>
+              )}
             </div>
           )}
 

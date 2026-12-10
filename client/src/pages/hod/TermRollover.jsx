@@ -14,10 +14,17 @@ export default function TermRollover() {
   const [fromSem, setFromSem] = useState(5);
   const [toSem, setToSem] = useState(6);
   const [academicYear, setAcademicYear] = useState('2026-27');
-  const [selectedDivisions, setSelectedDivisions] = useState(['TE 1', 'TE 2', 'TE 3']);
+  const [selectedDivisions, setSelectedDivisions] = useState(['TE Comp 1', 'TE Comp 2', 'TE Comp 3']);
   const [advanceStudents, setAdvanceStudents] = useState(true);
   const [autoAssignFaculty, setAutoAssignFaculty] = useState(true);
   const [initPublishStatus, setInitPublishStatus] = useState(true);
+
+  // Test Rollback State
+  const [rollbackFromSem, setRollbackFromSem] = useState(6);
+  const [rollbackToSem, setRollbackToSem] = useState(5);
+  const [cleanupTestMappings, setCleanupTestMappings] = useState(true);
+  const [cleanupDraftStatus, setCleanupDraftStatus] = useState(true);
+  const [rollingBack, setRollingBack] = useState(false);
 
   // Quick switcher target
   const [quickSwitchSem, setQuickSwitchSem] = useState(6);
@@ -27,6 +34,10 @@ export default function TermRollover() {
     api.get(`/hod/term-rollover/status?academic_year=${encodeURIComponent(academicYear)}`)
       .then(res => {
         setStatusData(res.data);
+        const liveDivs = Array.from(new Set((res.data?.studentBreakdown || []).map(b => b.division).filter(Boolean)));
+        if (liveDivs.length > 0) {
+          setSelectedDivisions(prev => prev.some(d => liveDivs.includes(d)) ? prev : liveDivs);
+        }
       })
       .catch(err => {
         console.error(err);
@@ -97,6 +108,41 @@ export default function TermRollover() {
     }
   };
 
+  const handleRollback = async () => {
+    if (rollbackFromSem === rollbackToSem) {
+      toast.error('Current and Previous semesters cannot be the same!');
+      return;
+    }
+    const studentsInFromSem = (statusData?.studentBreakdown || [])
+      .filter(b => Number(b.current_semester) === Number(rollbackFromSem) && selectedDivisions.includes(b.division))
+      .reduce((sum, b) => sum + parseInt(b.student_count, 10), 0);
+
+    const confirmMsg = `TEST ROLLBACK: Move ${studentsInFromSem} student(s) back from Semester ${rollbackFromSem} to Semester ${rollbackToSem} (${selectedDivisions.join(', ')})?`
+      + (cleanupTestMappings || cleanupDraftStatus
+        ? `\n\nThis will also clean up test Semester ${rollbackFromSem} faculty mappings & draft result sheets (blocked automatically if any marks or published results exist).`
+        : '');
+    if (!window.confirm(confirmMsg)) return;
+
+    setRollingBack(true);
+    try {
+      const res = await api.post('/hod/term-rollover/rollback', {
+        fromSemester: rollbackFromSem,
+        toSemester: rollbackToSem,
+        academicYear,
+        divisions: selectedDivisions,
+        revertStudents: true,
+        cleanupTestMappings,
+        cleanupDraftStatus,
+      });
+      toast.success(res.data.message || 'Rolled back to previous semester cleanly!');
+      fetchStatus();
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Rollback failed');
+    } finally {
+      setRollingBack(false);
+    }
+  };
+
   const handleQuickSwitch = async () => {
     const confirmMsg = `Switch active working semester to Semester ${quickSwitchSem} for ${selectedDivisions.join(', ')}?`;
     if (!window.confirm(confirmMsg)) return;
@@ -116,8 +162,20 @@ export default function TermRollover() {
     }
   };
 
+  const availableDivisions = Array.from(
+    new Set([
+      ...((statusData?.studentBreakdown || []).map(b => b.division).filter(Boolean)),
+      ...(selectedDivisions || []),
+    ])
+  );
+  if (availableDivisions.length === 0) availableDivisions.push('TE Comp 1', 'TE Comp 2', 'TE Comp 3');
+
+  const rollbackEligibleCount = (statusData?.studentBreakdown || [])
+    .filter(b => Number(b.current_semester) === Number(rollbackFromSem) && selectedDivisions.includes(b.division))
+    .reduce((sum, b) => sum + parseInt(b.student_count, 10), 0);
+
   return (
-    <div className="p-6 lg:p-8 w-full max-w-6xl mx-auto space-y-6">
+    <div className="p-4 sm:p-6 lg:p-8 w-full max-w-6xl mx-auto space-y-6">
       {/* Page Header */}
       <div className="pb-4 border-b border-rule flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
@@ -269,7 +327,7 @@ export default function TermRollover() {
                   Target Class Divisions
                 </label>
                 <div className="flex flex-wrap gap-2.5">
-                  {['TE 1', 'TE 2', 'TE 3'].map(div => {
+                  {availableDivisions.map(div => {
                     const isSelected = selectedDivisions.includes(div);
                     return (
                       <button
@@ -282,7 +340,7 @@ export default function TermRollover() {
                             : 'bg-white text-ink border-rule hover:bg-paper'
                         }`}
                       >
-                        {isSelected ? '✓ ' : '+ '}Class {div}
+                        {isSelected ? '✓ ' : '+ '}{div}
                       </button>
                     );
                   })}
@@ -399,6 +457,86 @@ export default function TermRollover() {
             </div>
           </div>
 
+          {/* ─── TEST ROLLBACK TO PREVIOUS SEMESTER UTILITY ─── */}
+          <div className="panel border-l-4 border-l-maroon p-5 space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h3 className="text-sm font-bold text-ink">Test Rollback to Previous Semester</h3>
+                  <span className="px-2 py-0.5 text-[10px] font-mono font-bold uppercase bg-amber-50 text-pending border border-pending rounded">
+                    Safe Test Reset
+                  </span>
+                </div>
+                <p className="text-xs text-draft mt-1 max-w-2xl">
+                  Tested a forward rollover (e.g. Sem 5 → Sem 6)? Revert selected divisions back to the previous semester and clean up test Sem {rollbackFromSem} faculty mappings &amp; draft status sheets. Automatically blocked if marks or published results exist in Sem {rollbackFromSem}.
+                </p>
+              </div>
+              <div className="text-xs font-mono text-ink bg-paper px-3 py-1.5 border border-rule rounded">
+                In Sem {rollbackFromSem} ({selectedDivisions.join(', ')}): <strong>{rollbackEligibleCount}</strong> student(s)
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
+              <div>
+                <label className="input-label">Roll Back From (Current)</label>
+                <select
+                  value={rollbackFromSem}
+                  onChange={(e) => setRollbackFromSem(parseInt(e.target.value, 10))}
+                  className="input-field py-1.5 text-xs font-semibold"
+                >
+                  {[2, 3, 4, 5, 6, 7, 8].map(s => (
+                    <option key={s} value={s}>Semester {s}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="input-label">Restore Previous Sem</label>
+                <select
+                  value={rollbackToSem}
+                  onChange={(e) => setRollbackToSem(parseInt(e.target.value, 10))}
+                  className="input-field py-1.5 text-xs font-semibold"
+                >
+                  {[1, 2, 3, 4, 5, 6, 7].map(s => (
+                    <option key={s} value={s}>Semester {s}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-1.5 text-xs">
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={cleanupTestMappings}
+                    onChange={(e) => setCleanupTestMappings(e.target.checked)}
+                    className="rounded text-maroon"
+                  />
+                  <span>Clean Sem {rollbackFromSem} test faculty mappings</span>
+                </label>
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={cleanupDraftStatus}
+                    onChange={(e) => setCleanupDraftStatus(e.target.checked)}
+                    className="rounded text-maroon"
+                  />
+                  <span>Clean Sem {rollbackFromSem} draft result sheets</span>
+                </label>
+              </div>
+
+              <div className="flex justify-start lg:justify-end">
+                <button
+                  type="button"
+                  onClick={handleRollback}
+                  disabled={rollingBack || rollbackFromSem === rollbackToSem}
+                  className="w-full lg:w-auto px-4 py-2 bg-maroon hover:bg-maroon-dark text-white text-xs font-semibold rounded-sm transition-colors disabled:opacity-50"
+                >
+                  {rollingBack ? 'Rolling Back…' : `Roll Back Sem ${rollbackFromSem} → Sem ${rollbackToSem}`}
+                </button>
+              </div>
+            </div>
+          </div>
+
           {/* ─── QUICK ACTIVE SEMESTER TOGGLE UTILITY ─── */}
           <div className="panel p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div>
@@ -408,7 +546,7 @@ export default function TermRollover() {
               </p>
             </div>
 
-            <div className="flex items-center gap-2.5 flex-shrink-0">
+            <div className="flex flex-wrap items-center gap-2.5 flex-shrink-0">
               <select
                 value={quickSwitchSem}
                 onChange={(e) => setQuickSwitchSem(parseInt(e.target.value, 10))}

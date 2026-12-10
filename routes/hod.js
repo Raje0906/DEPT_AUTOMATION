@@ -2,6 +2,24 @@ const express = require('express');
 const pool = require('../db/pool');
 const { verifyToken, requireRole } = require('../middleware/auth');
 const { computeSGPA, computeCGPA, computeSubjectRollup } = require('../services/gradeCalculator');
+const { normalizeDivisionName } = require('../services/attendanceService');
+
+function expandDivisionAliases(divisions = []) {
+  const out = new Set();
+  for (const d of divisions) {
+    const clean = String(d || '').trim();
+    if (!clean) continue;
+    out.add(clean);
+    out.add(normalizeDivisionName(clean));
+    if (clean.includes(' Comp ')) {
+      out.add(clean.replace(' Comp ', ' '));
+    } else if (/^(FE|SE|TE|BE)\s+[1-4]$/i.test(clean)) {
+      const [yr, num] = clean.split(/\s+/);
+      out.add(`${yr.toUpperCase()} Comp ${num}`);
+    }
+  }
+  return Array.from(out);
+}
 
 const router = express.Router();
 router.use(verifyToken, requireRole('hod'));
@@ -898,7 +916,8 @@ router.post('/term-rollover/preview', async (req, res) => {
     const fromSem = parseInt(fromSemester, 10);
     const toSem = parseInt(toSemester, 10);
     const ay = academicYear || '2026-27';
-    const divList = Array.isArray(divisions) && divisions.length > 0 ? divisions : ['TE 1', 'TE 2', 'TE 3'];
+    const baseDivs = Array.isArray(divisions) && divisions.length > 0 ? divisions : ['TE Comp 1', 'TE Comp 2', 'TE Comp 3'];
+    const divList = expandDivisionAliases(baseDivs);
 
     // 1. Count students eligible for promotion
     const eligibleStudentsRes = await pool.query(
@@ -972,7 +991,9 @@ router.post('/term-rollover/execute', async (req, res) => {
     const fromSem = parseInt(fromSemester, 10);
     const toSem = parseInt(toSemester, 10);
     const ay = academicYear || '2026-27';
-    const divList = Array.isArray(divisions) && divisions.length > 0 ? divisions : ['TE 1', 'TE 2', 'TE 3'];
+    const baseDivs = Array.isArray(divisions) && divisions.length > 0 ? divisions : ['TE Comp 1', 'TE Comp 2', 'TE Comp 3'];
+    const divAliases = expandDivisionAliases(baseDivs);
+    const normDivList = Array.from(new Set(baseDivs.map(normalizeDivisionName)));
 
     if (!fromSem || !toSem || fromSem === toSem) {
       return res.status(400).json({ error: 'Valid distinct source and target semesters are required.' });
@@ -990,7 +1011,7 @@ router.post('/term-rollover/execute', async (req, res) => {
          SET current_semester = $1
          WHERE current_semester = $2 AND division = ANY($3::text[])
          RETURNING id`,
-        [toSem, fromSem, divList]
+        [toSem, fromSem, divAliases]
       );
       updatedStudentsCount = updateRes.rows.length;
     }
@@ -1011,7 +1032,7 @@ router.post('/term-rollover/execute', async (req, res) => {
 
       if (facultyList.length > 0 && targetSubjects.length > 0) {
         let fIdx = 0;
-        for (const div of divList) {
+        for (const div of normDivList) {
           for (const sub of targetSubjects) {
             const facId = facultyList[fIdx % facultyList.length].id;
             await client.query(
@@ -1027,14 +1048,14 @@ router.post('/term-rollover/execute', async (req, res) => {
       }
     }
 
-    // 3. Initialize fresh Publish Status in 'draft' mode
+    // 3. Initialize fresh Publish Status in 'open' mode
     if (initPublishStatus) {
-      for (const div of divList) {
+      for (const div of normDivList) {
         await client.query(
           `INSERT INTO result_publish_status (semester, academic_year, department, division, status)
-           VALUES ($1, $2, $3, $4, 'draft')
+           VALUES ($1, $2, $3, $4, 'open')
            ON CONFLICT (semester, academic_year, department, division)
-           DO UPDATE SET status = 'draft', published_at = NULL`,
+           DO UPDATE SET status = 'open', published_at = NULL`,
           [toSem, ay, req.user.dept || 'Computer Engineering', div]
         );
       }
@@ -1046,7 +1067,7 @@ router.post('/term-rollover/execute', async (req, res) => {
 
     res.json({
       success: true,
-      message: `Term Rollover successfully completed! Promoted ${updatedStudentsCount} students to Semester ${toSem}, initialized new evaluation sheets for ${divList.join(', ')}.`,
+      message: `Term Rollover successfully completed! Promoted ${updatedStudentsCount} students to Semester ${toSem}, initialized new evaluation sheets for ${normDivList.join(', ')}.`,
       promotedStudents: updatedStudentsCount,
       facultyMappings: facultyMappingsCount,
       toSemester: toSem,
@@ -1061,13 +1082,122 @@ router.post('/term-rollover/execute', async (req, res) => {
   }
 });
 
+// ─── POST /api/hod/term-rollover/rollback ───────────────────────────────────────
+// Test utility to revert a rollover (moves students back to previous semester & cleans up test Sem mappings/draft sheets)
+router.post('/term-rollover/rollback', async (req, res) => {
+  const client = await pool.connect();
+  try {
+    const {
+      fromSemester,
+      toSemester,
+      academicYear,
+      divisions,
+      revertStudents = true,
+      cleanupTestMappings = true,
+      cleanupDraftStatus = true,
+    } = req.body;
+
+    const fromSem = parseInt(fromSemester, 10);
+    const toSem = parseInt(toSemester, 10);
+    const ay = academicYear || '2026-27';
+    const baseDivs = Array.isArray(divisions) && divisions.length > 0 ? divisions : ['TE Comp 1', 'TE Comp 2', 'TE Comp 3'];
+    const divAliases = expandDivisionAliases(baseDivs);
+    const dept = req.user.dept || 'Computer Engineering';
+
+    if (!fromSem || !toSem || fromSem === toSem || fromSem < 1 || fromSem > 8 || toSem < 1 || toSem > 8) {
+      return res.status(400).json({ error: 'Valid distinct current and previous semesters (1-8) are required.' });
+    }
+
+    await client.query('BEGIN');
+
+    if (cleanupTestMappings || cleanupDraftStatus) {
+      const [marksCheck, pubCheck] = await Promise.all([
+        client.query(
+          `SELECT COUNT(*)::int AS cnt
+           FROM student_exam_marks sem
+           JOIN students st ON st.id = sem.student_id
+           WHERE sem.semester = $1 AND sem.academic_year = $2 AND st.division = ANY($3::text[])`,
+          [fromSem, ay, divAliases]
+        ),
+        client.query(
+          `SELECT COUNT(*)::int AS cnt
+           FROM result_publish_status
+           WHERE semester = $1 AND academic_year = $2 AND department = $3
+             AND division = ANY($4::text[]) AND status = 'published'`,
+          [fromSem, ay, dept, divAliases]
+        ),
+      ]);
+
+      if ((marksCheck.rows[0]?.cnt || 0) > 0 || (pubCheck.rows[0]?.cnt || 0) > 0) {
+        await client.query('ROLLBACK');
+        return res.status(409).json({
+          error: `Cannot clean up Semester ${fromSem} test rows because exam marks or published results already exist. Uncheck cleanup to only revert students.`,
+        });
+      }
+    }
+
+    let revertedStudents = 0;
+    if (revertStudents) {
+      const upd = await client.query(
+        `UPDATE students
+         SET current_semester = $1
+         WHERE current_semester = $2 AND division = ANY($3::text[])
+         RETURNING id`,
+        [toSem, fromSem, divAliases]
+      );
+      revertedStudents = upd.rows.length;
+    }
+
+    let removedMappings = 0;
+    if (cleanupTestMappings) {
+      const delMap = await client.query(
+        `DELETE FROM faculty_subject_map
+         WHERE semester = $1 AND academic_year = $2 AND division = ANY($3::text[])`,
+        [fromSem, ay, divAliases]
+      );
+      removedMappings = delMap.rowCount || 0;
+    }
+
+    let removedPublishRows = 0;
+    if (cleanupDraftStatus) {
+      const delPub = await client.query(
+        `DELETE FROM result_publish_status
+         WHERE semester = $1 AND academic_year = $2 AND department = $3
+           AND division = ANY($4::text[]) AND status != 'published'`,
+        [fromSem, ay, dept, divAliases]
+      );
+      removedPublishRows = delPub.rowCount || 0;
+    }
+
+    await client.query('COMMIT');
+
+    res.json({
+      success: true,
+      message: `Rolled back ${revertedStudents} student(s) from Sem ${fromSem} to Sem ${toSem} (${removedMappings} test mapping(s), ${removedPublishRows} draft status row(s) removed).`,
+      revertedStudents,
+      removedMappings,
+      removedPublishRows,
+      fromSemester: fromSem,
+      toSemester: toSem,
+      academicYear: ay,
+    });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    console.error('[HOD] Term rollover rollback error:', err.message);
+    res.status(500).json({ error: 'Term rollback failed' });
+  } finally {
+    client.release();
+  }
+});
+
 // ─── POST /api/hod/term-rollover/switch-active-semester ────────────────────────
 // Quick utility for HOD to switch students between semesters (e.g. back to Sem 5 or forward to Sem 6)
 router.post('/term-rollover/switch-active-semester', async (req, res) => {
   try {
     const { targetSemester, divisions } = req.body;
     const targetSem = parseInt(targetSemester, 10);
-    const divList = Array.isArray(divisions) && divisions.length > 0 ? divisions : ['TE 1', 'TE 2', 'TE 3'];
+    const baseDivs = Array.isArray(divisions) && divisions.length > 0 ? divisions : ['TE Comp 1', 'TE Comp 2', 'TE Comp 3'];
+    const divAliases = expandDivisionAliases(baseDivs);
 
     if (!targetSem || targetSem < 1 || targetSem > 8) {
       return res.status(400).json({ error: 'Valid target semester (1-8) required.' });
@@ -1078,7 +1208,7 @@ router.post('/term-rollover/switch-active-semester', async (req, res) => {
        SET current_semester = $1
        WHERE division = ANY($2::text[])
        RETURNING id`,
-      [targetSem, divList]
+      [targetSem, divAliases]
     );
 
 
