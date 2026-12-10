@@ -37,13 +37,13 @@ export default function StudentDashboard() {
   const backlogs = allData?.backlogs || [];
 
   return (
-    <div className="p-8 lg:p-10 w-full max-w-7xl mx-auto">
+    <div className="p-4 sm:p-6 lg:p-10 w-full max-w-7xl mx-auto">
       {/* Page header */}
-      <div className="mb-8 pb-5 border-b border-rule">
-        <h1 className="font-serif text-3xl lg:text-4xl font-bold text-ink">
+      <div className="mb-6 sm:mb-8 pb-4 sm:pb-5 border-b border-rule">
+        <h1 className="font-serif text-2xl sm:text-3xl lg:text-4xl font-bold text-ink">
           Welcome, {user?.name?.split(' ')[0]}
         </h1>
-        <p className="text-base text-draft mt-1 font-medium">
+        <p className="text-sm sm:text-base text-draft mt-1 font-medium">
           {user?.roll_no} · Semester {currentSem} · Division {user?.division} · {user?.batch || '2025–26'}
         </p>
       </div>
@@ -89,7 +89,8 @@ export default function StudentDashboard() {
         </div>
         <div className="p-0">
           {semData?.subjects?.length > 0 ? (
-            <table className="result-table">
+            <div className="table-scroll">
+              <table className="result-table">
               <thead>
                 <tr>
                   <th>Subject</th>
@@ -125,7 +126,8 @@ export default function StudentDashboard() {
                   );
                 })}
               </tbody>
-            </table>
+              </table>
+            </div>
           ) : (
             <div className="empty-state py-10">
               <p className="text-sm text-draft">No results available for Semester {currentSem} yet.</p>

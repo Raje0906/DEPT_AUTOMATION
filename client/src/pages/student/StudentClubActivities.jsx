@@ -1287,7 +1287,7 @@ export default function StudentClubActivities() {
                     No committee roster recorded yet for AY {academicYear}.
                   </div>
                 ) : (
-                  <div className="border border-rule rounded overflow-hidden">
+                  <div className="border border-rule rounded table-scroll">
                     <table className="result-table dense">
                       <thead>
                         <tr>

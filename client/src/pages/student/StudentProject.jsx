@@ -831,24 +831,26 @@ export default function StudentProject() {
                             </div>
                           ) : (
                             ev.scores && ev.scores.length > 0 && (
-                              <table className="w-full text-xs mb-4">
-                                <thead>
-                                  <tr className="border-b border-rule bg-paper text-draft text-left">
-                                    <th className="p-2">Evaluation Criteria</th>
-                                    <th className="p-2 text-right">Max Marks</th>
-                                    <th className="p-2 text-right">Marks Awarded</th>
-                                  </tr>
-                                </thead>
-                                <tbody className="divide-y divide-rule">
-                                  {ev.scores.map((sc, scIdx) => (
-                                    <tr key={sc.id || scIdx}>
-                                      <td className="p-2 font-medium text-ink">{sc.criterion_name}</td>
-                                      <td className="p-2 text-right text-draft font-mono">{Number(sc.max_marks).toFixed(2)}</td>
-                                      <td className="p-2 text-right font-bold font-mono text-navy">{Number(sc.marks_awarded).toFixed(2)}</td>
+                              <div className="table-scroll mb-4">
+                                <table className="w-full text-xs">
+                                  <thead>
+                                    <tr className="border-b border-rule bg-paper text-draft text-left">
+                                      <th className="p-2">Evaluation Criteria</th>
+                                      <th className="p-2 text-right">Max Marks</th>
+                                      <th className="p-2 text-right">Marks Awarded</th>
                                     </tr>
-                                  ))}
-                                </tbody>
-                              </table>
+                                  </thead>
+                                  <tbody className="divide-y divide-rule">
+                                    {ev.scores.map((sc, scIdx) => (
+                                      <tr key={sc.id || scIdx}>
+                                        <td className="p-2 font-medium text-ink">{sc.criterion_name}</td>
+                                        <td className="p-2 text-right text-draft font-mono">{Number(sc.max_marks).toFixed(2)}</td>
+                                        <td className="p-2 text-right font-bold font-mono text-navy">{Number(sc.marks_awarded).toFixed(2)}</td>
+                                      </tr>
+                                    ))}
+                                  </tbody>
+                                </table>
+                              </div>
                             )
                           )}
 

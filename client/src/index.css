@@ -68,20 +68,21 @@
   .result-table {
     width: 100%;
     border-collapse: collapse;
-    font-size: 0.95rem;
+    font-size: 0.875rem;
   }
 
   .result-table th {
     font-family: 'Plus Jakarta Sans', sans-serif;
     font-weight: 600;
-    font-size: 0.8125rem;
+    font-size: 0.72rem;
     text-transform: uppercase;
     letter-spacing: 0.05em;
     color: var(--navy);
     background-color: #EEF0F7;
-    padding: 0.875rem 1.25rem;
+    padding: 0.65rem 0.75rem;
     border-bottom: 2px solid var(--navy);
     text-align: left;
+    white-space: nowrap;
   }
 
   .result-table th.numeric {
@@ -89,12 +90,26 @@
   }
 
   .result-table td {
-    padding: 0.875rem 1.25rem;
+    padding: 0.65rem 0.75rem;
     border-bottom: 1px solid var(--rule);
     color: var(--ink);
     text-align: left;
     vertical-align: middle;
-    font-size: 0.95rem;
+    font-size: 0.84rem;
+  }
+
+  @media (min-width: 640px) {
+    .result-table {
+      font-size: 0.95rem;
+    }
+    .result-table th {
+      font-size: 0.8125rem;
+      padding: 0.875rem 1.25rem;
+    }
+    .result-table td {
+      padding: 0.875rem 1.25rem;
+      font-size: 0.95rem;
+    }
   }
 
   .result-table td.numeric {
@@ -216,11 +231,11 @@
 
   /* ─── Card / Panel ────────────────────────────────────────────────────────── */
   .panel {
-    @apply bg-white border border-rule rounded shadow-sm;
+    @apply bg-white border border-rule rounded shadow-sm max-w-full overflow-hidden;
   }
 
   .panel-header {
-    @apply px-8 py-5 border-b border-rule;
+    @apply px-4 py-3.5 sm:px-6 sm:py-4 lg:px-8 lg:py-5 border-b border-rule flex-wrap gap-2;
   }
 
   /* ─── Navigation Sidebar ─────────────────────────────────────────────────── */
@@ -255,7 +270,7 @@
 
   /* ─── CGPA / SGPA Display ─────────────────────────────────────────────────── */
   .gpa-display {
-    @apply font-mono text-4xl font-bold text-navy tracking-tight;
+    @apply font-mono text-2xl sm:text-3xl lg:text-4xl font-bold text-navy tracking-tight;
     font-variant-numeric: tabular-nums;
   }
 
@@ -281,7 +296,7 @@
 
   /* ─── Responsive Table Scroll Wrapper ────────────────────────────────────── */
   .table-scroll {
-    @apply w-full overflow-x-auto rounded;
+    @apply w-full max-w-full overflow-x-auto rounded;
     -webkit-overflow-scrolling: touch;
   }
   .table-scroll::-webkit-scrollbar {
@@ -361,6 +376,38 @@
   max-height: 0;
   overflow: hidden;
   transition: opacity 150ms ease, max-height 150ms ease;
+}
+
+/* ─── Mobile Viewport Safeguards (< 640px) ──────────────────────────────────── */
+@media (max-width: 639px) {
+  main > div.p-8,
+  main > div.p-6,
+  main > div.p-10 {
+    padding: 1rem !important;
+  }
+
+  main h1 {
+    font-size: 1.5rem !important;
+    line-height: 1.25 !important;
+  }
+
+  div.fixed.inset-0 > div,
+  div.fixed.inset-0 > form {
+    max-height: 90dvh;
+    overflow-y: auto;
+    max-width: calc(100vw - 1.5rem);
+  }
+
+  .badge {
+    padding: 0.15rem 0.5rem;
+    font-size: 0.6875rem;
+  }
+
+  .mark-input {
+    width: 4rem;
+    padding: 0.25rem 0.45rem;
+    font-size: 0.875rem;
+  }
 }
 
 /* ─── Focus visible ──────────────────────────────────────────────────────────── */

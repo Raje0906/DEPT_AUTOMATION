@@ -3076,7 +3076,7 @@ export default function ManageClubs() {
                     No student core committee members added yet for this academic year.
                   </div>
                 ) : (
-                  <div className="border border-rule rounded overflow-hidden">
+                  <div className="border border-rule rounded table-scroll">
                     <table className="result-table dense">
                       <thead>
                         <tr>
