@@ -1,7 +1,8 @@
 const express = require('express');
+const multer = require('multer');
 const pool = require('../db/pool');
 const { verifyToken, requireRole } = require('../middleware/auth');
-const { z, validateBody, validateIntParam } = require('../middleware/validate');
+const { z, validateBody, validateIntParam, pdfFileFilter } = require('../middleware/validate');
 const { normalizeDivisionName } = require('../services/attendanceService');
 const {
   verifyFacultyLabAccess,
@@ -9,10 +10,44 @@ const {
   saveBulkSubmissions,
   syncCalculatedTermWork,
   getStudentLabOverview,
+  submitStudentLabPdf,
+  reviewStudentSubmission,
+  getAuthorizedSubmissionFile,
+  createStarterTasks,
 } = require('../services/labTrackerService');
+
+const MAX_PDF_BYTES = 10 * 1024 * 1024; // 10 MB
+const uploadPdf = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: MAX_PDF_BYTES },
+  fileFilter: pdfFileFilter,
+});
+
+function handlePdfUploadMiddleware(req, res, next) {
+  uploadPdf.single('file')(req, res, (err) => {
+    if (!err) return next();
+    if (err.code === 'LIMIT_FILE_SIZE') {
+      return res.status(400).json({ error: 'PDF exceeds the 10 MB maximum file size.' });
+    }
+    return res.status(400).json({ error: err.message || 'Only PDF (.pdf) files up to 10 MB are allowed.' });
+  });
+}
 
 const router = express.Router();
 router.use(verifyToken);
+
+const reviewSchema = z.object({
+  status: z.enum(['CHECKED', 'RETURNED']),
+  marks_obtained: z.coerce.number().min(0).max(100).optional().nullable(),
+  remarks: z.string().max(255).optional().default(''),
+});
+
+const starterSchema = z.object({
+  subject_id: z.coerce.number().int().positive(),
+  division: z.string().trim().min(1).max(30),
+  semester: z.coerce.number().int().min(1).max(8).default(5),
+  academic_year: z.string().trim().min(4).max(20).default('2026-27'),
+});
 
 const configSchema = z.object({
   subject_id: z.coerce.number().int().positive(),
@@ -388,6 +423,90 @@ router.get('/student/overview', requireRole('student'), async (req, res) => {
   } catch (err) {
     console.error('[LabTracker] Student overview error:', err.message);
     res.status(500).json({ error: 'Failed to load lab & term-work overview' });
+  }
+});
+
+// POST /api/lab-tracker/student/tasks/:taskId/submit (PDF <= 10MB + Handwritten check)
+router.post('/student/tasks/:taskId/submit', requireRole('student'), validateIntParam('taskId'), handlePdfUploadMiddleware, async (req, res) => {
+  try {
+    if (!req.file) {
+      return res.status(400).json({ error: 'Please select a handwritten PDF file (.pdf, max 10 MB).' });
+    }
+    const submissionUrl = String(req.body?.submission_url || '').trim().slice(0, 500);
+    const studentNote = String(req.body?.student_note || '').trim().slice(0, 1000);
+    const saved = await submitStudentLabPdf({
+      userId: req.user.id,
+      taskId: req.params.taskId,
+      file: req.file,
+      submissionUrl,
+      studentNote,
+    });
+    res.json({ success: true, submission: saved });
+  } catch (err) {
+    console.error('[LabTracker] Student upload error:', err.message);
+    res.status(err.status || 500).json({ error: err.message || 'Failed to upload PDF submission' });
+  }
+});
+
+// GET /api/lab-tracker/submissions/:submissionId/file
+router.get('/submissions/:submissionId/file', validateIntParam('submissionId'), async (req, res) => {
+  try {
+    const fileObj = await getAuthorizedSubmissionFile({
+      submissionId: req.params.submissionId,
+      user: req.user,
+    });
+    const safeName = String(fileObj.fileName || 'submission.pdf').replace(/["\\\r\n]/g, '_');
+    res.setHeader('Content-Type', fileObj.fileMime || 'application/pdf');
+    res.setHeader('Content-Disposition', `inline; filename="${safeName}"`);
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.send(fileObj.fileData);
+  } catch (err) {
+    console.error('[LabTracker] File fetch error:', err.message);
+    res.status(err.status || 500).json({ error: err.message || 'Could not load uploaded file' });
+  }
+});
+
+// POST /api/lab-tracker/submissions/:submissionId/review
+router.post('/submissions/:submissionId/review', requireRole('faculty', 'hod'), validateIntParam('submissionId'), validateBody(reviewSchema), async (req, res) => {
+  try {
+    const updated = await reviewStudentSubmission({
+      submissionId: req.params.submissionId,
+      facultyId: req.user.faculty_id,
+      isHod: req.user.role === 'hod',
+      status: req.body.status,
+      marksObtained: req.body.marks_obtained ?? null,
+      remarks: req.body.remarks || '',
+    });
+    res.json({ success: true, submission: updated });
+  } catch (err) {
+    console.error('[LabTracker] Review error:', err.message);
+    res.status(err.status || 500).json({ error: err.message || 'Failed to review submission' });
+  }
+});
+
+// POST /api/lab-tracker/starter-tasks
+router.post('/starter-tasks', requireRole('faculty', 'hod'), validateBody(starterSchema), async (req, res) => {
+  try {
+    const { subject_id, division, semester, academic_year } = req.body;
+    const allowed = await verifyFacultyLabAccess({
+      facultyId: req.user.faculty_id,
+      isHod: req.user.role === 'hod',
+      subjectId: subject_id,
+      division,
+    });
+    if (!allowed) return res.status(403).json({ error: 'Access denied' });
+
+    const out = await createStarterTasks({
+      subjectId: subject_id,
+      division,
+      semester,
+      academicYear: academic_year,
+      facultyId: req.user.faculty_id,
+    });
+    res.json({ success: true, ...out });
+  } catch (err) {
+    console.error('[LabTracker] Starter tasks error:', err.message);
+    res.status(err.status || 500).json({ error: err.message || 'Failed to create starter tasks' });
   }
 });
 

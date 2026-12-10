@@ -1,3 +1,4 @@
+const { PDFParse } = require('pdf-parse');
 const pool = require('../db/pool');
 const {
   ROLL_NO_ORDER_SQL,
@@ -5,6 +6,13 @@ const {
   calculateAttendancePercentage,
   getAttendanceSettings,
 } = require('./attendanceService');
+
+const SUBMISSION_META_COLS = `
+  id, task_id, student_id, status, submitted_date, is_on_time,
+  marks_obtained, remarks, file_name, file_mime, file_size,
+  submission_url, student_note, handwriting_status, handwriting_note,
+  checked_by_faculty_id, checked_at, updated_at
+`;
 
 function round2(n) {
   return Math.round((Number(n) || 0) * 100) / 100;
@@ -102,6 +110,7 @@ function calculateStudentTermWork({ student, tasks, submissionsByTaskId, attenda
     }
 
     return {
+      submission_id: sub?.id || null,
       task_id: t.id,
       task_type: t.task_type,
       task_no: t.task_no,
@@ -113,6 +122,12 @@ function calculateStudentTermWork({ student, tasks, submissionsByTaskId, attenda
       is_on_time: sub?.is_on_time ?? null,
       marks_obtained: sub?.marks_obtained !== null && sub?.marks_obtained !== undefined ? Number(sub.marks_obtained) : null,
       remarks: sub?.remarks || '',
+      file_name: sub?.file_name || null,
+      file_size: sub?.file_size || null,
+      submission_url: sub?.submission_url || '',
+      student_note: sub?.student_note || '',
+      handwriting_status: sub?.handwriting_status || null,
+      handwriting_note: sub?.handwriting_note || null,
       is_overdue: !isChecked && isPastDue,
     };
   });
@@ -295,7 +310,7 @@ async function getFacultyLabBoard({ subjectId, division, semester = 5, academicY
   const [subsRes, attMap] = await Promise.all([
     taskIds.length > 0 && studentIds.length > 0
       ? pool.query(
-          `SELECT * FROM lab_task_submissions WHERE task_id = ANY($1::int[]) AND student_id = ANY($2::int[])`,
+          `SELECT ${SUBMISSION_META_COLS} FROM lab_task_submissions WHERE task_id = ANY($1::int[]) AND student_id = ANY($2::int[])`,
           [taskIds, studentIds]
         )
       : Promise.resolve({ rows: [] }),
@@ -529,7 +544,10 @@ async function getStudentLabOverview({ userId, semester = 5, academicYear = '202
       [normDiv, targetSem, academicYear]
     ),
     pool.query(
-      `SELECT lts.*
+      `SELECT lts.id, lts.task_id, lts.student_id, lts.status, lts.submitted_date, lts.is_on_time,
+              lts.marks_obtained, lts.remarks, lts.file_name, lts.file_mime, lts.file_size,
+              lts.submission_url, lts.student_note, lts.handwriting_status, lts.handwriting_note,
+              lts.checked_by_faculty_id, lts.checked_at, lts.updated_at
        FROM lab_task_submissions lts
        JOIN lab_tasks lt ON lt.id = lts.task_id
        WHERE lts.student_id = $1 AND lt.semester = $2 AND lt.academic_year = $3`,
@@ -635,6 +653,346 @@ async function getStudentLabOverview({ userId, semester = 5, academicYear = '202
   };
 }
 
+/**
+ * Verify uploaded PDF is genuine scanned handwritten work rather than a typed digital PDF.
+ * Stage 1: Deterministic PDF structure & text density gate via pdf-parse.
+ * Stage 2 (Optional): If GEMINI_API_KEY is configured, visually inspect PDF pages for handwriting.
+ */
+async function analyzeHandwrittenPdf(buffer) {
+  if (!buffer || buffer.length < 5 || buffer.subarray(0, 5).toString('latin1') !== '%PDF-') {
+    const err = new Error('Invalid PDF file — uploaded file is not a valid PDF document');
+    err.status = 400;
+    throw err;
+  }
+
+  const rawLatin1 = buffer.toString('latin1');
+  const imageCount = (rawLatin1.match(/\/Subtype\s*\/Image\b/g) || []).length;
+  const scannerProducer = /CamScanner|Adobe\s*Scan|Microsoft\s*Lens|TapScanner|ClearScanner|Office\s*Lens|Genius\s*Scan|Notebloc|vFlat|Android|iOS|Quartz/i.test(rawLatin1);
+
+  let nonWsChars = 0;
+  let totalPages = 1;
+  let parser = null;
+  try {
+    parser = new PDFParse({ data: buffer });
+    const textRes = await parser.getText();
+    const extracted = String(textRes?.text || '').replace(/--\s*\d+\s*of\s*\d+\s*--/gi, '');
+    nonWsChars = extracted.replace(/\s+/g, '').length;
+    totalPages = Math.max(1, textRes?.total || 1);
+  } catch (err) {
+    console.warn('[LabTracker] PDFParse inspect warning:', err.message);
+  } finally {
+    if (parser && typeof parser.destroy === 'function') {
+      await parser.destroy().catch(() => {});
+    }
+  }
+
+  // Stage 1 deterministic block: pure typed Word / Docs / LaTeX / ChatGPT PDFs have text layer with zero camera scans
+  if (imageCount === 0 && nonWsChars >= 40) {
+    const err = new Error(
+      `Typed/digital PDF rejected (${nonWsChars} embedded text characters and 0 scanned page images). Please upload scanned photos of your handwritten work.`
+    );
+    err.status = 400;
+    throw err;
+  }
+  if (imageCount === 0 && nonWsChars < 40) {
+    const err = new Error('Uploaded PDF appears blank (no scanned page images detected).');
+    err.status = 400;
+    throw err;
+  }
+
+  // Stage 2: Optional Gemini Vision handwriting verification (for printed-photo bypasses)
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (apiKey && buffer.length <= 8 * 1024 * 1024) {
+    try {
+      const prompt = [
+        'You are verifying a college student lab assignment PDF submission.',
+        'Inspect the PDF pages and determine whether the main content is HANDWRITTEN on paper (pen/pencil/tablet handwriting) or TYPED/PRINTED computer text.',
+        'Reply ONLY with JSON: {"is_handwritten": true|false, "confidence": 0-100, "reason": "short 1-line note"}',
+      ].join('\n');
+      const resp = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{
+              parts: [
+                { inlineData: { mimeType: 'application/pdf', data: buffer.toString('base64') } },
+                { text: prompt },
+              ],
+            }],
+          }),
+        }
+      );
+      if (resp.ok) {
+        const json = await resp.json();
+        const rawText = json?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+        const match = rawText.match(/\{[\s\S]*\}/);
+        if (match) {
+          const parsed = JSON.parse(match[0]);
+          if (parsed.is_handwritten === false && (parsed.confidence ?? 80) >= 65) {
+            const err = new Error(`Typed/printed document detected by AI check: ${parsed.reason || 'Must be handwritten'}`);
+            err.status = 400;
+            throw err;
+          }
+          return {
+            handwriting_status: 'VERIFIED_AI_HANDWRITTEN',
+            handwriting_note: `AI Vision verified handwritten (${parsed.confidence || 90}%): ${parsed.reason || 'Handwritten scan'}`,
+          };
+        }
+      }
+    } catch (aiErr) {
+      if (aiErr.status === 400) throw aiErr;
+      console.warn('[LabTracker] AI handwriting check skipped:', aiErr.message);
+    }
+  }
+
+  const charsPerPage = Math.round(nonWsChars / totalPages);
+  if (charsPerPage > 180 && !scannerProducer) {
+    return {
+      handwriting_status: 'OCR_SCANNED_WARNING',
+      handwriting_note: `High selectable text (${charsPerPage} chars/page) with ${imageCount} image(s) — verify handwriting in preview`,
+    };
+  }
+  return {
+    handwriting_status: 'VERIFIED_SCANNED',
+    handwriting_note: `Scanned PDF verified (${totalPages} page(s), ${imageCount} image scan(s), ${charsPerPage} text chars/page)`,
+  };
+}
+
+/**
+ * Student submits handwritten PDF for a lab experiment/assignment.
+ */
+async function submitStudentLabPdf({ userId, taskId, file, submissionUrl = '', studentNote = '' }) {
+  const stRes = await pool.query(
+    `SELECT id, division, current_semester, lab_batch FROM students WHERE user_id = $1`,
+    [userId]
+  );
+  if (stRes.rows.length === 0) {
+    const err = new Error('Student profile not found');
+    err.status = 404;
+    throw err;
+  }
+  const student = stRes.rows[0];
+
+  const taskRes = await pool.query(`SELECT * FROM lab_tasks WHERE id = $1`, [Number(taskId)]);
+  if (taskRes.rows.length === 0) {
+    const err = new Error('Lab task not found');
+    err.status = 404;
+    throw err;
+  }
+  const task = taskRes.rows[0];
+
+  if (normalizeDivisionName(student.division).toLowerCase() !== normalizeDivisionName(task.division).toLowerCase()) {
+    const err = new Error('You can only submit tasks assigned to your division');
+    err.status = 403;
+    throw err;
+  }
+
+  const existingRes = await pool.query(
+    `SELECT id, status FROM lab_task_submissions WHERE task_id = $1 AND student_id = $2`,
+    [task.id, student.id]
+  );
+  if (existingRes.rows[0]?.status === 'CHECKED') {
+    const err = new Error('This task is already checked and locked by your instructor');
+    err.status = 409;
+    throw err;
+  }
+
+  const hwCheck = await analyzeHandwrittenPdf(file.buffer);
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const dueDate = getDueDateForBatch(task, student.lab_batch);
+  const isOnTime = dueDate ? todayStr <= dueDate : true;
+
+  const saved = await pool.query(
+    `INSERT INTO lab_task_submissions
+       (task_id, student_id, status, submitted_date, is_on_time, file_name, file_mime, file_size, file_data,
+        submission_url, student_note, handwriting_status, handwriting_note, remarks, updated_at)
+     VALUES ($1, $2, 'SUBMITTED', $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, '', NOW())
+     ON CONFLICT (task_id, student_id)
+     DO UPDATE SET
+       status = 'SUBMITTED',
+       submitted_date = EXCLUDED.submitted_date,
+       is_on_time = EXCLUDED.is_on_time,
+       file_name = EXCLUDED.file_name,
+       file_mime = EXCLUDED.file_mime,
+       file_size = EXCLUDED.file_size,
+       file_data = EXCLUDED.file_data,
+       submission_url = EXCLUDED.submission_url,
+       student_note = EXCLUDED.student_note,
+       handwriting_status = EXCLUDED.handwriting_status,
+       handwriting_note = EXCLUDED.handwriting_note,
+       updated_at = NOW()
+     RETURNING ${SUBMISSION_META_COLS}`,
+    [
+      task.id,
+      student.id,
+      todayStr,
+      isOnTime,
+      file.originalname || 'handwritten_submission.pdf',
+      'application/pdf',
+      file.size || file.buffer.length,
+      file.buffer,
+      submissionUrl || '',
+      studentNote || '',
+      hwCheck.handwriting_status,
+      hwCheck.handwriting_note,
+    ]
+  );
+
+  return saved.rows[0];
+}
+
+/**
+ * Faculty reviews a student submission: Approve (CHECKED) or Return (RETURNED).
+ */
+async function reviewStudentSubmission({ submissionId, facultyId, isHod, status, marksObtained = null, remarks = '' }) {
+  const subRes = await pool.query(
+    `SELECT lts.${SUBMISSION_META_COLS.trim().split(',').map(c => c.trim()).join(', lts.')},
+            lt.subject_id, lt.division, lt.max_marks
+     FROM lab_task_submissions lts
+     JOIN lab_tasks lt ON lt.id = lts.task_id
+     WHERE lts.id = $1`,
+    [Number(submissionId)]
+  );
+  if (subRes.rows.length === 0) {
+    const err = new Error('Submission not found');
+    err.status = 404;
+    throw err;
+  }
+  const existing = subRes.rows[0];
+
+  const allowed = await verifyFacultyLabAccess({
+    facultyId,
+    isHod,
+    subjectId: existing.subject_id,
+    division: existing.division,
+  });
+  if (!allowed) {
+    const err = new Error('Access denied: not assigned to this subject/division');
+    err.status = 403;
+    throw err;
+  }
+
+  if (marksObtained !== null && (Number(marksObtained) < 0 || Number(marksObtained) > Number(existing.max_marks))) {
+    const err = new Error(`Marks must be between 0 and ${existing.max_marks}`);
+    err.status = 400;
+    throw err;
+  }
+
+  const upd = await pool.query(
+    `UPDATE lab_task_submissions
+     SET status = $2::varchar,
+         marks_obtained = $3,
+         remarks = $4,
+         checked_by_faculty_id = $5,
+         checked_at = CASE WHEN $2::varchar = 'CHECKED' THEN NOW() ELSE checked_at END,
+         updated_at = NOW()
+     WHERE id = $1
+     RETURNING ${SUBMISSION_META_COLS}`,
+    [
+      existing.id,
+      status,
+      marksObtained !== null ? Number(marksObtained) : existing.marks_obtained,
+      remarks || '',
+      facultyId,
+    ]
+  );
+  return upd.rows[0];
+}
+
+/**
+ * Fetch uploaded PDF bytes only if requester is owning student OR assigned faculty/HOD.
+ */
+async function getAuthorizedSubmissionFile({ submissionId, user }) {
+  const res = await pool.query(
+    `SELECT lts.id, lts.student_id, lts.file_name, lts.file_mime, lts.file_data,
+            lt.subject_id, lt.division, st.user_id AS student_user_id
+     FROM lab_task_submissions lts
+     JOIN lab_tasks lt ON lt.id = lts.task_id
+     JOIN students st ON st.id = lts.student_id
+     WHERE lts.id = $1`,
+    [Number(submissionId)]
+  );
+  if (res.rows.length === 0 || !res.rows[0].file_data) {
+    const err = new Error('Uploaded file not found');
+    err.status = 404;
+    throw err;
+  }
+  const row = res.rows[0];
+
+  if (user.role === 'student') {
+    if (Number(row.student_user_id) !== Number(user.id)) {
+      const err = new Error('Access denied');
+      err.status = 403;
+      throw err;
+    }
+  } else if (user.role === 'faculty' || user.role === 'hod') {
+    const allowed = await verifyFacultyLabAccess({
+      facultyId: user.faculty_id,
+      isHod: user.role === 'hod',
+      subjectId: row.subject_id,
+      division: row.division,
+    });
+    if (!allowed) {
+      const err = new Error('Access denied');
+      err.status = 403;
+      throw err;
+    }
+  } else {
+    const err = new Error('Access denied');
+    err.status = 403;
+    throw err;
+  }
+
+  return {
+    fileName: row.file_name || `submission_${row.id}.pdf`,
+    fileMime: row.file_mime || 'application/pdf',
+    fileData: row.file_data,
+  };
+}
+
+/**
+ * Quick starter tasks generator for a lab subject + division (Exp 1-4 + Assg 1-2).
+ */
+async function createStarterTasks({ subjectId, division, semester = 5, academicYear = '2026-27', facultyId }) {
+  const normDiv = normalizeDivisionName(division);
+  const subRes = await pool.query(`SELECT code, name FROM subjects WHERE id = $1`, [Number(subjectId)]);
+  if (subRes.rows.length === 0) {
+    const err = new Error('Subject not found');
+    err.status = 404;
+    throw err;
+  }
+  const baseDate = new Date();
+  const addDays = (days) => {
+    const d = new Date(baseDate.getTime() + days * 86400000);
+    return d.toISOString().slice(0, 10);
+  };
+
+  const starter = [
+    { type: 'EXPERIMENT', no: 1, title: `${subRes.rows[0].code} Experiment 1 — Lab Setup & Core Implementation`, b1: addDays(5), b2: addDays(6), b3: addDays(7) },
+    { type: 'EXPERIMENT', no: 2, title: `${subRes.rows[0].code} Experiment 2 — Practical Problem Solving`, b1: addDays(12), b2: addDays(13), b3: addDays(14) },
+    { type: 'EXPERIMENT', no: 3, title: `${subRes.rows[0].code} Experiment 3 — Design & Analysis Exercise`, b1: addDays(19), b2: addDays(20), b3: addDays(21) },
+    { type: 'EXPERIMENT', no: 4, title: `${subRes.rows[0].code} Experiment 4 — Mini Case Study`, b1: addDays(26), b2: addDays(27), b3: addDays(28) },
+    { type: 'ASSIGNMENT', no: 1, title: `${subRes.rows[0].code} Assignment 1 (Handwritten)`, b1: addDays(10), b2: addDays(11), b3: addDays(12) },
+    { type: 'ASSIGNMENT', no: 2, title: `${subRes.rows[0].code} Assignment 2 (Handwritten)`, b1: addDays(24), b2: addDays(25), b3: addDays(26) },
+  ];
+
+  let created = 0;
+  for (const item of starter) {
+    await pool.query(
+      `INSERT INTO lab_tasks
+         (subject_id, division, semester, academic_year, task_type, task_no, title, max_marks,
+          b1_due_date, b2_due_date, b3_due_date, created_by)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, 10, $8, $9, $10, $11)
+       ON CONFLICT (subject_id, division, semester, academic_year, task_type, task_no) DO NOTHING`,
+      [Number(subjectId), normDiv, Number(semester), academicYear, item.type, item.no, item.title, item.b1, item.b2, item.b3, facultyId]
+    );
+    created++;
+  }
+  return { count: created };
+}
+
 module.exports = {
   verifyFacultyLabAccess,
   getFacultyLabBoard,
@@ -642,4 +1000,9 @@ module.exports = {
   syncCalculatedTermWork,
   getStudentLabOverview,
   defaultConfigForSubject,
+  analyzeHandwrittenPdf,
+  submitStudentLabPdf,
+  reviewStudentSubmission,
+  getAuthorizedSubmissionFile,
+  createStarterTasks,
 };

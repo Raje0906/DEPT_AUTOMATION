@@ -35,6 +35,11 @@ export default function LabTracker() {
     timely_weight: 6,
   });
 
+  // Review Submission Modal
+  const [reviewCtx, setReviewCtx] = useState(null); // { student, taskStatus }
+  const [reviewForm, setReviewForm] = useState({ marks_obtained: '', remarks: '' });
+  const [reviewing, setReviewing] = useState(false);
+
   const selectedAssignment = useMemo(() => {
     return assignments.find(a => `${a.subject_id}::${a.division}` === selectedKey) || null;
   }, [assignments, selectedKey]);
@@ -93,6 +98,28 @@ export default function LabTracker() {
     [board?.students]
   );
 
+  const pendingReviewCount = useMemo(() => {
+    let cnt = 0;
+    for (const st of sortedStudents) {
+      for (const ts of st.breakdown.tasks) {
+        if (ts.status === 'SUBMITTED') cnt++;
+      }
+    }
+    return cnt;
+  }, [sortedStudents]);
+
+  const openCellAction = (student, taskStatus) => {
+    if (taskStatus.submission_id && (taskStatus.file_name || taskStatus.status === 'SUBMITTED' || taskStatus.status === 'RETURNED')) {
+      setReviewCtx({ student, taskStatus });
+      setReviewForm({
+        marks_obtained: taskStatus.marks_obtained !== null ? String(taskStatus.marks_obtained) : String(taskStatus.max_marks),
+        remarks: taskStatus.remarks || '',
+      });
+      return;
+    }
+    handleToggleSubmission(student.student_id, taskStatus);
+  };
+
   const handleToggleSubmission = async (studentId, taskStatus) => {
     if (!selectedAssignment) return;
     const nextStatus = taskStatus.status === 'CHECKED' ? 'PENDING' : 'CHECKED';
@@ -112,6 +139,52 @@ export default function LabTracker() {
       toast.error(err.response?.data?.error || 'Failed to update submission');
     } finally {
       setSavingCell(false);
+    }
+  };
+
+  const handleReviewSubmit = async (status) => {
+    if (!reviewCtx?.taskStatus?.submission_id) return;
+    setReviewing(true);
+    try {
+      await api.post(`/lab-tracker/submissions/${reviewCtx.taskStatus.submission_id}/review`, {
+        status,
+        marks_obtained: status === 'CHECKED' && reviewForm.marks_obtained !== '' ? Number(reviewForm.marks_obtained) : null,
+        remarks: reviewForm.remarks.trim(),
+      });
+      toast.success(status === 'CHECKED' ? 'Approved & checked off' : 'Returned to student for resubmission');
+      setReviewCtx(null);
+      await loadBoard();
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Review failed');
+    } finally {
+      setReviewing(false);
+    }
+  };
+
+  const openSubmissionPdf = async (submissionId) => {
+    try {
+      const res = await api.get(`/lab-tracker/submissions/${submissionId}/file`, { responseType: 'blob' });
+      const blobUrl = URL.createObjectURL(new Blob([res.data], { type: 'application/pdf' }));
+      window.open(blobUrl, '_blank', 'noopener,noreferrer');
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Could not load PDF');
+    }
+  };
+
+  const handleCreateStarterTasks = async () => {
+    if (!selectedAssignment) return;
+    try {
+      await api.post('/lab-tracker/starter-tasks', {
+        subject_id: selectedAssignment.subject_id,
+        division: selectedAssignment.division,
+        semester: selectedAssignment.semester || 5,
+        academic_year: '2026-27',
+      });
+      toast.success('Loaded starter Experiments 1–4 & Assignments 1–2');
+      await loadBoard();
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Could not create starter tasks');
     }
   };
 
@@ -260,11 +333,18 @@ export default function LabTracker() {
     <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-5 mb-6 border-b border-rule">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-serif font-bold text-ink">
-            Lab Experiment &amp; Term-Work Tracker
-          </h1>
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <h1 className="text-2xl sm:text-3xl font-serif font-bold text-ink">
+              Lab Experiment &amp; Term-Work Tracker
+            </h1>
+            {pendingReviewCount > 0 && (
+              <span className="px-2.5 py-0.5 text-xs font-mono font-bold bg-navy text-white rounded-sm">
+                {pendingReviewCount} PDF(s) to Review
+              </span>
+            )}
+          </div>
           <p className="text-sm text-draft mt-1">
-            Batch-wise practical completion, deadlines (B1/B2/B3), and transparent Term-Work calculation
+            Review student handwritten PDFs, manage B1/B2/B3 batch deadlines, and sync transparent Term-Work marks
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -338,7 +418,6 @@ export default function LabTracker() {
         <div className="panel p-10 text-center text-sm text-draft">Select an assigned practical subject to begin.</div>
       ) : (
         <>
-          {/* Tasks Summary Cards */}
           {board.tasks.length > 0 && (
             <div className="mb-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               {board.tasks.map(t => {
@@ -375,11 +454,18 @@ export default function LabTracker() {
             </div>
           )}
 
-          {/* Checklist Matrix */}
           {board.tasks.length === 0 ? (
-            <div className="panel p-10 text-center space-y-2">
-              <p className="text-base font-semibold text-ink">No experiments or assignments added yet</p>
-              <p className="text-xs text-draft">Click "+ Add Experiment / Assignment" to set up practical milestones and batch deadlines.</p>
+            <div className="panel p-10 text-center space-y-3">
+              <p className="text-base font-semibold text-ink">No experiments or assignments added yet for {board.division}</p>
+              <p className="text-xs text-draft">
+                Students see assignments &amp; experiments here to upload handwritten PDFs. Add tasks manually or load a starter template.
+              </p>
+              <button
+                onClick={handleCreateStarterTasks}
+                className="px-4 py-2 text-xs font-semibold bg-navy text-white hover:bg-ink rounded-sm"
+              >
+                Load Starter Experiments (1–4) &amp; Assignments (1–2)
+              </button>
             </div>
           ) : (
             <div className="panel overflow-x-auto">
@@ -416,20 +502,26 @@ export default function LabTracker() {
                           <td key={ts.task_id} className="p-2 text-center">
                             <button
                               disabled={savingCell}
-                              onClick={() => handleToggleSubmission(st.student_id, ts)}
-                              title={`${ts.title} — Click to toggle`}
+                              onClick={() => openCellAction(st, ts)}
+                              title={ts.file_name ? `Uploaded: ${ts.file_name} — Click to review PDF` : `${ts.title} — Click to toggle`}
                               className={`px-2 py-1 text-2xs font-mono font-bold rounded-sm border transition ${
                                 ts.status === 'CHECKED'
                                   ? ts.is_on_time !== false
                                     ? 'bg-green-50 text-pass border-pass'
                                     : 'bg-amber-50 text-pending border-pending'
-                                  : ts.is_overdue
+                                  : ts.status === 'SUBMITTED'
+                                  ? 'bg-blue-50 text-navy border-navy animate-pulse'
+                                  : ts.status === 'RETURNED' || ts.is_overdue
                                   ? 'bg-red-50 text-fail border-fail'
                                   : 'bg-surface text-draft border-rule hover:border-navy'
                               }`}
                             >
                               {ts.status === 'CHECKED'
-                                ? ts.is_on_time !== false ? '✓ ON' : '✓ LATE'
+                                ? ts.file_name ? 'PDF ✓' : (ts.is_on_time !== false ? '✓ ON' : '✓ LATE')
+                                : ts.status === 'SUBMITTED'
+                                ? 'REVIEW'
+                                : ts.status === 'RETURNED'
+                                ? 'RET'
                                 : ts.is_overdue ? 'DUE!' : '—'}
                             </button>
                           </td>
@@ -461,6 +553,118 @@ export default function LabTracker() {
             </div>
           )}
         </>
+      )}
+
+      {/* Review Student Submission Modal */}
+      {reviewCtx && (
+        <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
+          <div className="panel p-6 w-full max-w-lg space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-lg font-bold text-ink">Review Student Handwritten PDF</h3>
+                <p className="text-xs text-draft mt-0.5">
+                  Roll {reviewCtx.student.roll_no} · {reviewCtx.student.name} ({reviewCtx.student.lab_batch})
+                </p>
+              </div>
+              <button onClick={() => setReviewCtx(null)} className="text-xs px-2 py-1 border border-rule rounded-sm text-draft">
+                Close
+              </button>
+            </div>
+
+            <div className="p-3.5 bg-paper border border-rule rounded-sm space-y-2 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-bold text-ink">
+                  {reviewCtx.taskStatus.task_type} {reviewCtx.taskStatus.task_no}: {reviewCtx.taskStatus.title}
+                </span>
+                <span className={`px-2 py-0.5 text-2xs font-bold rounded-sm border ${
+                  reviewCtx.taskStatus.is_on_time !== false
+                    ? 'bg-green-50 text-pass border-pass'
+                    : 'bg-amber-50 text-pending border-pending'
+                }`}>
+                  {reviewCtx.taskStatus.is_on_time !== false ? 'Submitted On Time' : 'Late Submission'}
+                </span>
+              </div>
+
+              {reviewCtx.taskStatus.file_name && (
+                <div className="flex items-center justify-between gap-2 pt-1">
+                  <span className="font-mono text-draft truncate">
+                    {reviewCtx.taskStatus.file_name} ({reviewCtx.taskStatus.file_size ? `${(reviewCtx.taskStatus.file_size / (1024 * 1024)).toFixed(2)} MB` : 'PDF'})
+                  </span>
+                  <button
+                    onClick={() => openSubmissionPdf(reviewCtx.taskStatus.submission_id)}
+                    className="px-3 py-1.5 text-xs font-semibold bg-navy text-white hover:bg-ink rounded-sm shrink-0"
+                  >
+                    Open / Verify PDF
+                  </button>
+                </div>
+              )}
+
+              {reviewCtx.taskStatus.handwriting_note && (
+                <div className={`px-2.5 py-1.5 rounded-sm border text-2xs ${
+                  reviewCtx.taskStatus.handwriting_status === 'OCR_SCANNED_WARNING'
+                    ? 'bg-amber-50 border-amber-300 text-pending'
+                    : 'bg-green-50 border-pass text-pass'
+                }`}>
+                  {reviewCtx.taskStatus.handwriting_note}
+                </div>
+              )}
+
+              {reviewCtx.taskStatus.submission_url && (
+                <p className="text-2xs">
+                  Code Link:{' '}
+                  <a href={reviewCtx.taskStatus.submission_url} target="_blank" rel="noopener noreferrer" className="text-navy underline">
+                    {reviewCtx.taskStatus.submission_url}
+                  </a>
+                </p>
+              )}
+              {reviewCtx.taskStatus.student_note && (
+                <p className="text-2xs text-draft italic">Student note: {reviewCtx.taskStatus.student_note}</p>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm">
+              <div>
+                <label className="block text-xs text-draft mb-1">Marks (out of {reviewCtx.taskStatus.max_marks})</label>
+                <input
+                  type="number"
+                  step="0.5"
+                  min={0}
+                  max={reviewCtx.taskStatus.max_marks}
+                  value={reviewForm.marks_obtained}
+                  onChange={e => setReviewForm(p => ({ ...p, marks_obtained: e.target.value }))}
+                  className="w-full px-3 py-1.5 border border-rule rounded-sm font-mono"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-xs text-draft mb-1">Remarks / Feedback</label>
+                <input
+                  type="text"
+                  value={reviewForm.remarks}
+                  onChange={e => setReviewForm(p => ({ ...p, remarks: e.target.value }))}
+                  placeholder="Good diagrams / Incomplete conclusion..."
+                  className="w-full px-3 py-1.5 border border-rule rounded-sm text-xs"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap justify-between gap-2 pt-2">
+              <button
+                disabled={reviewing}
+                onClick={() => handleReviewSubmit('RETURNED')}
+                className="px-3.5 py-2 text-xs font-semibold border border-fail text-fail hover:bg-fail hover:text-white rounded-sm"
+              >
+                Return for Resubmit
+              </button>
+              <button
+                disabled={reviewing}
+                onClick={() => handleReviewSubmit('CHECKED')}
+                className="px-4 py-2 text-xs font-semibold bg-pass text-white hover:opacity-90 rounded-sm"
+              >
+                Approve &amp; Check Off
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Add / Edit Task Modal */}

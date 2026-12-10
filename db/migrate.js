@@ -1378,16 +1378,36 @@ async function runMigrations() {
         task_id               INTEGER NOT NULL REFERENCES lab_tasks(id) ON DELETE CASCADE,
         student_id            INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
         status                VARCHAR(20) NOT NULL DEFAULT 'PENDING'
-                              CHECK (status IN ('PENDING', 'SUBMITTED', 'CHECKED')),
+                              CHECK (status IN ('PENDING', 'SUBMITTED', 'CHECKED', 'RETURNED')),
         submitted_date        DATE,
         is_on_time            BOOLEAN,
         marks_obtained        NUMERIC(5,2),
         remarks               VARCHAR(255) DEFAULT '',
+        file_name             VARCHAR(255),
+        file_mime             VARCHAR(100),
+        file_size             INTEGER,
+        file_data             BYTEA,
+        submission_url        VARCHAR(500) DEFAULT '',
+        student_note          TEXT DEFAULT '',
+        handwriting_status    VARCHAR(40),
+        handwriting_note      VARCHAR(255),
         checked_by_faculty_id INTEGER REFERENCES faculty(id) ON DELETE SET NULL,
         checked_at            TIMESTAMPTZ,
         updated_at            TIMESTAMPTZ DEFAULT NOW(),
         UNIQUE (task_id, student_id)
       );
+
+      ALTER TABLE lab_task_submissions ADD COLUMN IF NOT EXISTS file_name VARCHAR(255);
+      ALTER TABLE lab_task_submissions ADD COLUMN IF NOT EXISTS file_mime VARCHAR(100);
+      ALTER TABLE lab_task_submissions ADD COLUMN IF NOT EXISTS file_size INTEGER;
+      ALTER TABLE lab_task_submissions ADD COLUMN IF NOT EXISTS file_data BYTEA;
+      ALTER TABLE lab_task_submissions ADD COLUMN IF NOT EXISTS submission_url VARCHAR(500) DEFAULT '';
+      ALTER TABLE lab_task_submissions ADD COLUMN IF NOT EXISTS student_note TEXT DEFAULT '';
+      ALTER TABLE lab_task_submissions ADD COLUMN IF NOT EXISTS handwriting_status VARCHAR(40);
+      ALTER TABLE lab_task_submissions ADD COLUMN IF NOT EXISTS handwriting_note VARCHAR(255);
+      ALTER TABLE lab_task_submissions DROP CONSTRAINT IF EXISTS lab_task_submissions_status_check;
+      ALTER TABLE lab_task_submissions ADD CONSTRAINT lab_task_submissions_status_check
+        CHECK (status IN ('PENDING', 'SUBMITTED', 'CHECKED', 'RETURNED'));
 
       CREATE INDEX IF NOT EXISTS idx_lab_sub_student ON lab_task_submissions(student_id);
       CREATE INDEX IF NOT EXISTS idx_lab_sub_task ON lab_task_submissions(task_id);
