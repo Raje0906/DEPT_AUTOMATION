@@ -403,6 +403,16 @@
     font-size: 0.6875rem;
   }
 
+  main select,
+  main input[type="text"],
+  main input[type="date"],
+  main input[type="month"],
+  main input[type="number"],
+  main input[type="email"],
+  main input[type="url"] {
+    max-width: 100%;
+  }
+
   .mark-input {
     width: 4rem;
     padding: 0.25rem 0.45rem;

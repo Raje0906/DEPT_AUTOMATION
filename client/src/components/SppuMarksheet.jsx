@@ -66,7 +66,7 @@ export default function SppuMarksheet({ student, subjects = [], semester = 5, ac
   const semName = semNameMap[semester] || `Semester ${semester}`;
 
   return (
-    <div className="sppu-marksheet-container bg-white text-black font-sans border border-gray-400 p-6 sm:p-8 max-w-4xl mx-auto shadow-sm print:shadow-none print:border print:border-black print:p-2 print:max-w-none print:w-full">
+    <div className="sppu-marksheet-container bg-white text-black font-sans border border-gray-400 p-3 sm:p-6 lg:p-8 w-full max-w-4xl mx-auto shadow-sm print:shadow-none print:border print:border-black print:p-2 print:max-w-none print:w-full">
       {/* ─── Top College Header ────────────────────────────────────────── */}
       <div className="border-b-2 border-black pb-3 mb-4 print:pb-1.5 print:mb-2">
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center text-xs text-gray-700 mb-2 print:mb-1 print:text-[10px]">

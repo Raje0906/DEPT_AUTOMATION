@@ -287,7 +287,7 @@ export default function StudentClubActivities() {
 
       {/* Top-Level Tabs for Club Office Bearers (shown only if student holds President/VP role) */}
       {officeBearerRoles.length > 0 && (
-        <div className="flex items-center gap-2 border-b-2 border-rule mb-6">
+        <div className="flex items-center gap-2 border-b-2 border-rule mb-6 overflow-x-auto whitespace-nowrap">
           <button
             type="button"
             onClick={() => setMainTab('all_activities')}
@@ -346,13 +346,13 @@ export default function StudentClubActivities() {
 
         <div className="panel p-4 bg-white border border-rule">
           <p className="text-[11px] uppercase tracking-wider text-draft font-semibold">Open Participation</p>
-          <p className="font-mono text-3xl font-bold text-emerald-700 mt-1">SE · TE · BE</p>
+          <p className="font-mono text-xl sm:text-3xl font-bold text-emerald-700 mt-1">SE · TE · BE</p>
           <p className="text-[11px] text-draft mt-0.5">All Computer Engineering students</p>
         </div>
       </div>
 
       {/* Tabs */}
-      <div className="flex items-center gap-2 border-b border-rule mb-6">
+      <div className="flex items-center gap-2 border-b border-rule mb-6 overflow-x-auto whitespace-nowrap">
         <button
           type="button"
           onClick={() => setActiveTab('upcoming')}

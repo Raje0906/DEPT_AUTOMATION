@@ -45,27 +45,27 @@ export default function StudentResults() {
         {/* Top Header & Semester Picker */}
         <div className="mb-8 pb-6 border-b border-gray-200 flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
-            <div className="flex items-center gap-3">
-              <h1 className="text-3xl font-serif font-bold text-gray-900">Academic Results</h1>
+            <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+              <h1 className="text-2xl sm:text-3xl font-serif font-bold text-gray-900">Academic Results</h1>
               {data?.published && (
                 <span className="bg-emerald-100 text-emerald-800 text-xs px-2.5 py-0.5 rounded-full font-bold border border-emerald-300">
                   Official SPPU Result
                 </span>
               )}
             </div>
-            <p className="text-sm text-gray-500 mt-1 font-medium">
+            <p className="text-xs sm:text-sm text-gray-500 mt-1 font-medium break-words">
               {data?.student?.name || user?.name} · PRN: <span className="font-mono text-gray-700">{data?.student?.enrollment_no || user?.enrollment_no}</span> · Division: <span className="font-bold text-gray-800">{data?.student?.division || user?.division}</span>
             </p>
           </div>
 
-          <div className="flex items-center gap-3 no-print">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3 w-full md:w-auto no-print">
             <label className="text-xs text-gray-500 uppercase tracking-wider font-semibold whitespace-nowrap">
               Semester
             </label>
             <select
               value={semester}
               onChange={(e) => setSemester(parseInt(e.target.value, 10))}
-              className="px-3 py-1.5 bg-white border border-gray-300 rounded-md text-sm font-medium text-gray-800 shadow-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              className="flex-1 md:flex-none min-w-0 max-w-full px-2.5 sm:px-3 py-1.5 bg-white border border-gray-300 rounded-md text-xs sm:text-sm font-medium text-gray-800 shadow-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
             >
               {[
                 { s: 1, label: 'Semester 1 (FE Sem 1)' },
@@ -84,7 +84,7 @@ export default function StudentResults() {
             </select>
             <button
               onClick={handleDownload}
-              className="px-4 py-1.5 bg-indigo-900 text-white rounded-md text-sm font-semibold hover:bg-indigo-800 transition-colors shadow flex items-center gap-2"
+              className="px-3.5 sm:px-4 py-1.5 bg-indigo-900 text-white rounded-md text-xs sm:text-sm font-semibold hover:bg-indigo-800 transition-colors shadow flex items-center gap-2 shrink-0"
             >
               <span>🖨️</span> Print Result
             </button>
@@ -153,8 +153,8 @@ export default function StudentResults() {
             </div>
 
             {/* Tab Navigation */}
-            <div className="border-b border-gray-200 no-print">
-              <nav className="flex flex-wrap gap-2 sm:space-x-4">
+            <div className="border-b border-gray-200 overflow-x-auto no-print">
+              <nav className="flex whitespace-nowrap gap-1 sm:space-x-4 min-w-max">
                 <button
                   type="button"
                   onClick={() => setActiveTab('sppu')}
