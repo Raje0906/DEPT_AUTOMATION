@@ -1072,7 +1072,7 @@ export default function HODProjectView() {
                 <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
                   Team Members ({selectedGroupModal.members?.length || 0})
                 </span>
-                <div className="border border-slate-200 rounded-lg overflow-hidden">
+                <div className="border border-slate-200 rounded-lg overflow-x-auto">
                   <table className="w-full text-xs">
                     <thead className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
                       <tr>

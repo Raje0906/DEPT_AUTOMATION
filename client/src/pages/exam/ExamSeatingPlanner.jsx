@@ -752,7 +752,7 @@ export default function ExamSeatingPlanner() {
             </div>
           ) : (
             <div className="space-y-4">
-              <div className="bg-white border border-[var(--rule)] rounded-xl overflow-hidden shadow-2xs">
+              <div className="bg-white border border-[var(--rule)] rounded-xl overflow-x-auto shadow-2xs">
                 <table className="min-w-full text-xs">
                   <thead className="bg-slate-50 border-b border-[var(--rule)] text-slate-600 uppercase text-[10px] font-bold">
                     <tr>

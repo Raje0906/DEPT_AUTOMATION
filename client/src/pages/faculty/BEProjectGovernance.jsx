@@ -3020,25 +3020,27 @@ export default function BEProjectGovernance() {
                   </div>
                 </div>
 
-                <div className="p-6">
-                  <table className="w-full text-xs mb-4">
-                    <thead>
-                      <tr className="border-b border-rule bg-paper text-draft text-left">
-                        <th className="p-2">#</th>
-                        <th className="p-2">Rubric Criterion Name</th>
-                        <th className="p-2 text-right">Max Marks</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-rule">
-                      {stage.criteria.map((crit, idx) => (
-                        <tr key={crit.id}>
-                          <td className="p-2 font-mono text-draft">{idx + 1}</td>
-                          <td className="p-2 font-bold text-ink">{crit.name}</td>
-                          <td className="p-2 text-right font-mono font-bold text-navy">{crit.max_marks}</td>
+                <div className="p-4 sm:p-6">
+                  <div className="table-scroll mb-4">
+                    <table className="w-full text-xs">
+                      <thead>
+                        <tr className="border-b border-rule bg-paper text-draft text-left">
+                          <th className="p-2">#</th>
+                          <th className="p-2">Rubric Criterion Name</th>
+                          <th className="p-2 text-right">Max Marks</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                      </thead>
+                      <tbody className="divide-y divide-rule">
+                        {stage.criteria.map((crit, idx) => (
+                          <tr key={crit.id}>
+                            <td className="p-2 font-mono text-draft">{idx + 1}</td>
+                            <td className="p-2 font-bold text-ink">{crit.name}</td>
+                            <td className="p-2 text-right font-mono font-bold text-navy">{crit.max_marks}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
               </div>
             ))}

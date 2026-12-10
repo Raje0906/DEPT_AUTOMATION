@@ -27,7 +27,7 @@ export default function StudentResults() {
   const isOtherSemester = semester !== 5 || data?.isOtherSemester;
 
   return (
-    <div className="p-6 lg:p-10 w-full max-w-7xl mx-auto">
+    <div className="p-4 sm:p-6 lg:p-10 w-full max-w-7xl mx-auto">
       {/* Printable Marksheet Container: Always active during window.print() */}
       <div className="hidden print:block w-full">
         <SppuMarksheet
@@ -127,17 +127,17 @@ export default function StudentResults() {
           /* TE Semester 1 Results */
           <div className="space-y-6">
             {/* Summary Cards */}
-            <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
-              <div className="bg-white border border-gray-200 rounded-lg p-4 shadow-sm">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
+              <div className="bg-white border border-gray-200 rounded-lg p-3.5 sm:p-4 shadow-sm">
                 <span className="text-xs text-gray-500 font-semibold uppercase tracking-wider">SGPA</span>
-                <p className="text-3xl font-bold font-mono text-indigo-700 mt-1">
+                <p className="text-2xl sm:text-3xl font-bold font-mono text-indigo-700 mt-1">
                   {data?.sgpa !== null ? Number(data?.sgpa).toFixed(2) : 'Pending'}
                 </p>
               </div>
-              <div className="bg-white border border-gray-200 rounded-lg p-4 shadow-sm">
+              <div className="bg-white border border-gray-200 rounded-lg p-3.5 sm:p-4 shadow-sm">
                 <span className="text-xs text-gray-500 font-semibold uppercase tracking-wider">Total Credits</span>
-                <p className="text-3xl font-bold font-mono text-gray-800 mt-1">
-                  {data?.totalCredits || 22}
+                <p className="text-2xl sm:text-3xl font-bold font-mono text-gray-800 mt-1">
+                  {data?.totalCredits || 21}
                 </p>
               </div>
               <div className="bg-white border border-gray-200 rounded-lg p-4 shadow-sm">

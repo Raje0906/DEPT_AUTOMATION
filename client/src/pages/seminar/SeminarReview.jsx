@@ -153,7 +153,7 @@ export default function SeminarReview() {
       </div>
 
       {/* Group table */}
-      <div className="border border-t-0 border-[var(--rule)] rounded-b-xl overflow-hidden bg-white">
+      <div className="border border-t-0 border-[var(--rule)] rounded-b-xl overflow-x-auto bg-white">
         <table className="result-table w-full text-xs">
           <thead className="bg-[#EEF0F7]">
             <tr>

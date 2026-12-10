@@ -275,9 +275,19 @@ export default function Layout({ children }) {
   const homePath = user?.role === 'hod' ? '/hod' : user?.role === 'faculty' ? '/faculty' : '/student';
 
   useEffect(() => {
-    const pageTitle = PAGE_TITLES[location.pathname] || (location.pathname.startsWith('/faculty/marks/') ? 'Marks Entry & Assessment' : 'Academic Portal');
-    document.title = `${pageTitle} — MES Wadia COE`;
+    const pageTitle = PAGE_TITLES[location.pathname] || (location.pathname.startsWith('/faculty/marks/') ? 'Marks Entry & Assessment' : 'Department Academic Portal');
+    document.title = pageTitle;
+    setMobileOpen(false);
   }, [location.pathname]);
+
+  useEffect(() => {
+    if (mobileOpen) {
+      document.body.style.overflow = 'hidden';
+    } else {
+      document.body.style.overflow = '';
+    }
+    return () => { document.body.style.overflow = ''; };
+  }, [mobileOpen]);
 
   const pendingMagazinesCount = magazines?.filter(m => m.status === 'Under Review').length || 0;
 
@@ -567,25 +577,25 @@ export default function Layout({ children }) {
 
       {/* Main content */}
       <div className="lg:pl-64 flex-1 min-w-0 flex flex-col min-h-screen w-full">
-        {/* Top bar (mobile) */}
-        <header className="lg:hidden flex items-center justify-between px-4 py-3 bg-white border-b border-rule">
-          <div className="flex items-center gap-3">
+        {/* Top bar (mobile, sticky) */}
+        <header className="lg:hidden sticky top-0 z-20 flex items-center justify-between gap-2 px-3 sm:px-4 py-2.5 bg-white/95 backdrop-blur border-b border-rule">
+          <div className="flex items-center gap-2.5 min-w-0">
             <button
               onClick={() => setMobileOpen(true)}
-              className="p-1.5 rounded-sm hover:bg-paper transition-colors"
+              className="p-2 -ml-1 rounded-sm hover:bg-paper transition-colors shrink-0"
               aria-label="Open navigation"
             >
               <svg className="w-5 h-5 text-navy" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M4 6h16M4 12h16M4 18h16" />
               </svg>
             </button>
-            <Link to={homePath} className="flex items-center gap-2 hover:opacity-90">
+            <Link to={homePath} className="flex items-center gap-2 min-w-0 hover:opacity-90">
               <img
                 src="/images/college-logo.jpg"
                 alt="MES Wadia COE Logo"
-                className="w-7 h-7 object-contain rounded-xs bg-white p-0.5 border border-rule"
+                className="w-7 h-7 object-contain rounded-xs bg-white p-0.5 border border-rule shrink-0"
               />
-              <span className="font-serif text-navy font-semibold text-sm">
+              <span className="font-serif text-navy font-semibold text-sm truncate">
                 MES Wadia COE
               </span>
             </Link>
@@ -593,14 +603,14 @@ export default function Layout({ children }) {
           <button
             onClick={handleLogout}
             title="Sign out"
-            className="flex items-center gap-1.5 text-xs text-red-600 hover:text-red-700 font-medium px-2 py-1 rounded hover:bg-red-50 transition-colors"
+            className="flex items-center gap-1.5 text-xs text-red-600 hover:text-red-700 font-medium px-2.5 py-1.5 rounded hover:bg-red-50 transition-colors shrink-0"
           >
-            <span>Sign out</span>
+            <span className="hidden xs:inline sm:inline">Sign out</span>
             {Icons.logout}
           </button>
         </header>
 
-        <main className="flex-1 overflow-x-hidden overflow-y-auto min-w-0 w-full">
+        <main className="flex-1 overflow-x-clip overflow-y-auto min-w-0 w-full">
           {children}
         </main>
 
