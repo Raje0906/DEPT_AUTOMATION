@@ -95,7 +95,7 @@ export default function WhatsAppNotifyModal({ isOpen, onClose }) {
       } else {
         // Specific whitelisted recipient
         if (type === 'custom') {
-          res = await api.post('/notifications/whatsapp/send-test', {
+          res = await api.post('/notifications/whatsapp/send-notice', {
             enrollment_no: selectedRecipient,
             title: customTitle || 'Department Alert',
             message: customMsg,

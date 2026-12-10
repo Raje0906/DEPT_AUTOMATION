@@ -1,7 +1,33 @@
 const express = require('express');
 const router = express.Router();
 const { verifyToken, requireRole } = require('../middleware/auth');
+const { z, validateBody } = require('../middleware/validate');
 const whatsappService = require('../services/whatsappService');
+
+const sendNoticeSchema = z.object({
+  enrollment_no: z.string().trim().min(1).max(40),
+  title: z.string().trim().max(150).optional().default('Department Alert'),
+  message: z.string().trim().min(1).max(2000),
+  author: z.string().trim().max(120).optional(),
+});
+
+async function dispatchNoticeMessage({ enrollment_no, phone, message, title, author, requesterName }) {
+  const rawMsg = message || `Hello! This is an automated test notification from the Department Automation System.`;
+  const noticeTitle = (title || 'Department Alert').toUpperCase();
+  const authorName = author || requesterName || 'Dr.(Mrs.) N. F. Shaikh';
+
+  const finalMsg = rawMsg.includes('DEPARTMENT NOTICE:')
+    ? rawMsg
+    : `📢 *DEPARTMENT NOTICE: ${noticeTitle}*\n\n${rawMsg}\n\n— *${authorName}*`;
+
+  if (phone) {
+    return whatsappService.sendDirectMessage(phone, finalMsg);
+  }
+  if (enrollment_no === 'FACULTY_CYV' || enrollment_no === 'CYV') {
+    return whatsappService.sendDirectMessage('8830673864', finalMsg);
+  }
+  return whatsappService.sendStudentNotification(enrollment_no, finalMsg);
+}
 
 // ─── GET /api/notifications/whatsapp/status ──────────────────────────────────
 router.get('/whatsapp/status', verifyToken, (req, res) => {
@@ -64,24 +90,33 @@ router.post('/whatsapp/send-test', verifyToken, requireRole('hod', 'faculty'), a
     return res.status(400).json({ error: 'enrollment_no or phone is required.' });
   }
 
-  const rawMsg = message || `Hello! This is an automated test notification from the Department Automation System.`;
-  const noticeTitle = (title || 'Department Alert').toUpperCase();
-  const authorName = author || req.user?.name || 'Dr.(Mrs.) N. F. Shaikh';
+  const result = await dispatchNoticeMessage({
+    enrollment_no,
+    phone,
+    message,
+    title,
+    author,
+    requesterName: req.user?.name,
+  });
 
-  // Format into official Department Notice structure if not already formatted
-  const finalMsg = rawMsg.includes('DEPARTMENT NOTICE:')
-    ? rawMsg
-    : `📢 *DEPARTMENT NOTICE: ${noticeTitle}*\n\n${rawMsg}\n\n— *${authorName}*`;
-
-  let result;
-  if (phone) {
-    result = await whatsappService.sendDirectMessage(phone, finalMsg);
-  } else if (enrollment_no === 'FACULTY_CYV' || enrollment_no === 'CYV') {
-    result = await whatsappService.sendDirectMessage('8830673864', finalMsg);
-  } else {
-    result = await whatsappService.sendStudentNotification(enrollment_no, finalMsg);
+  if (!result.success) {
+    return res.status(result.blocked ? 403 : 500).json(result);
   }
-  
+  res.json(result);
+});
+
+// ─── POST /api/notifications/whatsapp/send-notice ─────────────────────────────
+// Production-safe custom department notice endpoint (strictly whitelisted recipients)
+router.post('/whatsapp/send-notice', verifyToken, requireRole('hod', 'faculty'), validateBody(sendNoticeSchema), async (req, res) => {
+  const { enrollment_no, message, title, author } = req.body;
+  const result = await dispatchNoticeMessage({
+    enrollment_no,
+    message,
+    title,
+    author,
+    requesterName: req.user?.name,
+  });
+
   if (!result.success) {
     return res.status(result.blocked ? 403 : 500).json(result);
   }
