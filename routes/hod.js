@@ -4,6 +4,44 @@ const { verifyToken, requireRole } = require('../middleware/auth');
 const { computeSGPA, computeCGPA, computeSubjectRollup } = require('../services/gradeCalculator');
 const { normalizeDivisionName } = require('../services/attendanceService');
 
+const ROLLOVER_TRANSITIONS = {
+  '3->4': { cohort: 'SE', fromSem: 3, toSem: 4, fromYear: 'SE', toYear: 'SE', promotesYear: false },
+  '4->5': { cohort: 'SE', fromSem: 4, toSem: 5, fromYear: 'SE', toYear: 'TE', promotesYear: true },
+  '5->6': { cohort: 'TE', fromSem: 5, toSem: 6, fromYear: 'TE', toYear: 'TE', promotesYear: false },
+  '6->7': { cohort: 'TE', fromSem: 6, toSem: 7, fromYear: 'TE', toYear: 'BE', promotesYear: true },
+};
+
+function getRolloverRule(fromSem, toSem, cohort) {
+  const rule = ROLLOVER_TRANSITIONS[`${fromSem}->${toSem}`];
+  if (!rule) {
+    return {
+      error: 'Invalid rollover transition. Allowed paths: SE (Sem 3 → 4, Sem 4 → 5 → TE) and TE (Sem 5 → 6, Sem 6 → 7 → BE).',
+    };
+  }
+  if (cohort && String(cohort).toUpperCase() !== rule.cohort) {
+    return {
+      error: `Semester ${fromSem} → ${toSem} is only allowed for ${rule.cohort} cohort (not ${cohort}).`,
+    };
+  }
+  return { rule };
+}
+
+function mapDivisionToYear(division, targetYear) {
+  const clean = normalizeDivisionName(division);
+  if (/^(FE|SE|TE|BE)\s+Comp\s+\d+$/i.test(clean)) {
+    return clean.replace(/^(FE|SE|TE|BE)/i, targetYear.toUpperCase());
+  }
+  if (/^(FE|SE|TE|BE)\s+\d+$/i.test(clean)) {
+    return clean.replace(/^(FE|SE|TE|BE)\s+(\d+)$/i, `${targetYear.toUpperCase()} Comp $2`);
+  }
+  return clean;
+}
+
+function divisionMatchesCohort(division, cohort) {
+  const clean = normalizeDivisionName(division);
+  return new RegExp(`^${cohort}(\\s|$)`, 'i').test(clean);
+}
+
 function expandDivisionAliases(divisions = []) {
   const out = new Set();
   for (const d of divisions) {
@@ -912,21 +950,40 @@ router.get('/term-rollover/status', async (req, res) => {
 // ─── POST /api/hod/term-rollover/preview ───────────────────────────────────────
 router.post('/term-rollover/preview', async (req, res) => {
   try {
-    const { fromSemester, toSemester, academicYear, divisions } = req.body;
+    const { fromSemester, toSemester, academicYear, divisions, cohort } = req.body;
     const fromSem = parseInt(fromSemester, 10);
     const toSem = parseInt(toSemester, 10);
     const ay = academicYear || '2026-27';
-    const baseDivs = Array.isArray(divisions) && divisions.length > 0 ? divisions : ['TE Comp 1', 'TE Comp 2', 'TE Comp 3'];
-    const divList = expandDivisionAliases(baseDivs);
+
+    const { rule, error: ruleErr } = getRolloverRule(fromSem, toSem, cohort);
+    if (ruleErr) {
+      return res.status(400).json({ error: ruleErr });
+    }
+
+    const defaultDivs = rule.cohort === 'SE'
+      ? ['SE Comp 1', 'SE Comp 2', 'SE Comp 3', 'SE Comp 4']
+      : ['TE Comp 1', 'TE Comp 2', 'TE Comp 3'];
+    const baseDivs = Array.isArray(divisions) && divisions.length > 0 ? divisions : defaultDivs;
+    const cohortDivs = baseDivs.filter(d => divisionMatchesCohort(d, rule.cohort));
+    if (cohortDivs.length === 0) {
+      return res.status(400).json({ error: `Select at least one ${rule.cohort} division for ${rule.cohort} rollover.` });
+    }
+
+    const divList = expandDivisionAliases(cohortDivs);
+    const targetDivisions = Array.from(new Set(
+      cohortDivs.map(d => (rule.promotesYear ? mapDivisionToYear(d, rule.toYear) : normalizeDivisionName(d)))
+    ));
 
     // 1. Count students eligible for promotion
     const eligibleStudentsRes = await pool.query(
-      `SELECT s.id, s.roll_no, s.enrollment_no, s.division, u.name
+      `SELECT s.id, s.roll_no, s.enrollment_no, s.division, s.class_year, u.name
        FROM students s
        JOIN users u ON u.id = s.user_id
-       WHERE s.current_semester = $1 AND s.division = ANY($2::text[])
+       WHERE s.current_semester = $1
+         AND s.division = ANY($2::text[])
+         AND (s.class_year IS NULL OR UPPER(TRIM(s.class_year)) = $3)
        ORDER BY s.division, s.roll_no`,
-      [fromSem, divList]
+      [fromSem, divList, rule.fromYear]
     );
 
     // 2. Fetch target semester subjects
@@ -957,10 +1014,15 @@ router.post('/term-rollover/preview', async (req, res) => {
     );
 
     res.json({
+      cohort: rule.cohort,
       fromSemester: fromSem,
       toSemester: toSem,
+      fromYear: rule.fromYear,
+      toYear: rule.toYear,
+      promotesYear: rule.promotesYear,
       academicYear: ay,
-      divisions: divList,
+      divisions: cohortDivs.map(normalizeDivisionName),
+      targetDivisions,
       eligibleStudentsCount: eligibleStudentsRes.rows.length,
       sampleStudents: eligibleStudentsRes.rows.slice(0, 5),
       targetSubjects: targetSubjectsRes.rows,
@@ -983,6 +1045,7 @@ router.post('/term-rollover/execute', async (req, res) => {
       toSemester,
       academicYear,
       divisions,
+      cohort,
       advanceStudents = true,
       autoAssignFaculty = true,
       initPublishStatus = true
@@ -991,32 +1054,65 @@ router.post('/term-rollover/execute', async (req, res) => {
     const fromSem = parseInt(fromSemester, 10);
     const toSem = parseInt(toSemester, 10);
     const ay = academicYear || '2026-27';
-    const baseDivs = Array.isArray(divisions) && divisions.length > 0 ? divisions : ['TE Comp 1', 'TE Comp 2', 'TE Comp 3'];
-    const divAliases = expandDivisionAliases(baseDivs);
-    const normDivList = Array.from(new Set(baseDivs.map(normalizeDivisionName)));
 
-    if (!fromSem || !toSem || fromSem === toSem) {
-      return res.status(400).json({ error: 'Valid distinct source and target semesters are required.' });
+    const { rule, error: ruleErr } = getRolloverRule(fromSem, toSem, cohort);
+    if (ruleErr) {
+      return res.status(400).json({ error: ruleErr });
     }
+
+    const defaultDivs = rule.cohort === 'SE'
+      ? ['SE Comp 1', 'SE Comp 2', 'SE Comp 3', 'SE Comp 4']
+      : ['TE Comp 1', 'TE Comp 2', 'TE Comp 3'];
+    const baseDivs = Array.isArray(divisions) && divisions.length > 0 ? divisions : defaultDivs;
+    const cohortDivs = baseDivs.filter(d => divisionMatchesCohort(d, rule.cohort));
+    if (cohortDivs.length === 0) {
+      return res.status(400).json({ error: `Select at least one ${rule.cohort} division for ${rule.cohort} rollover.` });
+    }
+
+    const divAliases = expandDivisionAliases(cohortDivs);
+    const targetDivList = Array.from(new Set(
+      cohortDivs.map(d => (rule.promotesYear ? mapDivisionToYear(d, rule.toYear) : normalizeDivisionName(d)))
+    ));
 
     await client.query('BEGIN');
 
     let updatedStudentsCount = 0;
     let facultyMappingsCount = 0;
 
-    // 1. Advance Students
+    // 1. Advance Students (and auto-promote SE -> TE after Sem 4->5, or TE -> BE after Sem 6->7)
     if (advanceStudents) {
-      const updateRes = await client.query(
-        `UPDATE students
-         SET current_semester = $1
-         WHERE current_semester = $2 AND division = ANY($3::text[])
-         RETURNING id`,
-        [toSem, fromSem, divAliases]
-      );
+      const updateRes = rule.promotesYear
+        ? await client.query(
+            `UPDATE students
+             SET current_semester = $1,
+                 class_year = $2,
+                 division = CASE
+                   WHEN division ~* '^(FE|SE|TE|BE)\\s+Comp\\s+\\d+$'
+                     THEN regexp_replace(division, '^(FE|SE|TE|BE)', $2, 'i')
+                   WHEN division ~* '^(FE|SE|TE|BE)\\s+\\d+$'
+                     THEN $2 || ' Comp ' || regexp_replace(division, '^(FE|SE|TE|BE)\\s+', '', 'i')
+                   ELSE division
+                 END
+             WHERE current_semester = $3
+               AND division = ANY($4::text[])
+               AND (class_year IS NULL OR UPPER(TRIM(class_year)) = $5)
+             RETURNING id`,
+            [toSem, rule.toYear, fromSem, divAliases, rule.fromYear]
+          )
+        : await client.query(
+            `UPDATE students
+             SET current_semester = $1,
+                 class_year = COALESCE(NULLIF(TRIM(class_year), ''), $2)
+             WHERE current_semester = $3
+               AND division = ANY($4::text[])
+               AND (class_year IS NULL OR UPPER(TRIM(class_year)) = $5)
+             RETURNING id`,
+            [toSem, rule.toYear, fromSem, divAliases, rule.fromYear]
+          );
       updatedStudentsCount = updateRes.rows.length;
     }
 
-    // 2. Auto-Assign Faculty to Target Semester Subjects
+    // 2. Auto-Assign Faculty to Target Semester Subjects (using target division names after year promotion)
     if (autoAssignFaculty) {
       const targetSubjectsRes = await client.query(
         `SELECT id, code, name FROM subjects WHERE semester = $1 ORDER BY code`,
@@ -1032,7 +1128,7 @@ router.post('/term-rollover/execute', async (req, res) => {
 
       if (facultyList.length > 0 && targetSubjects.length > 0) {
         let fIdx = 0;
-        for (const div of normDivList) {
+        for (const div of targetDivList) {
           for (const sub of targetSubjects) {
             const facId = facultyList[fIdx % facultyList.length].id;
             await client.query(
@@ -1050,7 +1146,7 @@ router.post('/term-rollover/execute', async (req, res) => {
 
     // 3. Initialize fresh Publish Status in 'open' mode
     if (initPublishStatus) {
-      for (const div of normDivList) {
+      for (const div of targetDivList) {
         await client.query(
           `INSERT INTO result_publish_status (semester, academic_year, department, division, status)
            VALUES ($1, $2, $3, $4, 'open')
@@ -1061,16 +1157,23 @@ router.post('/term-rollover/execute', async (req, res) => {
       }
     }
 
-    // Audit Log
-
     await client.query('COMMIT');
+
+    const promotionNote = rule.promotesYear
+      ? ` Class year promoted automatically from ${rule.fromYear} to ${rule.toYear} (${targetDivList.join(', ')}).`
+      : '';
 
     res.json({
       success: true,
-      message: `Term Rollover successfully completed! Promoted ${updatedStudentsCount} students to Semester ${toSem}, initialized new evaluation sheets for ${normDivList.join(', ')}.`,
+      message: `Term Rollover successfully completed! Promoted ${updatedStudentsCount} student(s) to Semester ${toSem} (${rule.toYear}).${promotionNote}`,
       promotedStudents: updatedStudentsCount,
       facultyMappings: facultyMappingsCount,
+      fromSemester: fromSem,
       toSemester: toSem,
+      fromYear: rule.fromYear,
+      toYear: rule.toYear,
+      promotesYear: rule.promotesYear,
+      targetDivisions: targetDivList,
       academicYear: ay
     });
   } catch (err) {
@@ -1101,7 +1204,20 @@ router.post('/term-rollover/rollback', async (req, res) => {
     const toSem = parseInt(toSemester, 10);
     const ay = academicYear || '2026-27';
     const baseDivs = Array.isArray(divisions) && divisions.length > 0 ? divisions : ['TE Comp 1', 'TE Comp 2', 'TE Comp 3'];
-    const divAliases = expandDivisionAliases(baseDivs);
+    const crossYearBack = (fromSem === 5 && toSem === 4)
+      ? { fromYear: 'TE', toYear: 'SE' }
+      : (fromSem === 7 && toSem === 6)
+        ? { fromYear: 'BE', toYear: 'TE' }
+        : null;
+
+    // Accept either pre-promotion or post-promotion division names when reverting across SE<->TE or TE<->BE
+    const currentSideDivs = crossYearBack
+      ? Array.from(new Set([
+          ...baseDivs.map(d => mapDivisionToYear(d, crossYearBack.fromYear)),
+          ...baseDivs.map(normalizeDivisionName),
+        ]))
+      : baseDivs;
+    const divAliases = expandDivisionAliases(currentSideDivs);
     const dept = req.user.dept || 'Computer Engineering';
 
     if (!fromSem || !toSem || fromSem === toSem || fromSem < 1 || fromSem > 8 || toSem < 1 || toSem > 8) {
@@ -1138,13 +1254,29 @@ router.post('/term-rollover/rollback', async (req, res) => {
 
     let revertedStudents = 0;
     if (revertStudents) {
-      const upd = await client.query(
-        `UPDATE students
-         SET current_semester = $1
-         WHERE current_semester = $2 AND division = ANY($3::text[])
-         RETURNING id`,
-        [toSem, fromSem, divAliases]
-      );
+      const upd = crossYearBack
+        ? await client.query(
+            `UPDATE students
+             SET current_semester = $1,
+                 class_year = $2,
+                 division = CASE
+                   WHEN division ~* '^(FE|SE|TE|BE)\\s+Comp\\s+\\d+$'
+                     THEN regexp_replace(division, '^(FE|SE|TE|BE)', $2, 'i')
+                   WHEN division ~* '^(FE|SE|TE|BE)\\s+\\d+$'
+                     THEN $2 || ' Comp ' || regexp_replace(division, '^(FE|SE|TE|BE)\\s+', '', 'i')
+                   ELSE division
+                 END
+             WHERE current_semester = $3 AND division = ANY($4::text[])
+             RETURNING id`,
+            [toSem, crossYearBack.toYear, fromSem, divAliases]
+          )
+        : await client.query(
+            `UPDATE students
+             SET current_semester = $1
+             WHERE current_semester = $2 AND division = ANY($3::text[])
+             RETURNING id`,
+            [toSem, fromSem, divAliases]
+          );
       revertedStudents = upd.rows.length;
     }
 
@@ -1173,7 +1305,7 @@ router.post('/term-rollover/rollback', async (req, res) => {
 
     res.json({
       success: true,
-      message: `Rolled back ${revertedStudents} student(s) from Sem ${fromSem} to Sem ${toSem} (${removedMappings} test mapping(s), ${removedPublishRows} draft status row(s) removed).`,
+      message: `Rolled back ${revertedStudents} student(s) from Sem ${fromSem} to Sem ${toSem}${crossYearBack ? ` (restored ${crossYearBack.fromYear} → ${crossYearBack.toYear})` : ''} (${removedMappings} test mapping(s), ${removedPublishRows} draft status row(s) removed).`,
       revertedStudents,
       removedMappings,
       removedPublishRows,
@@ -1198,6 +1330,7 @@ router.post('/term-rollover/switch-active-semester', async (req, res) => {
     const targetSem = parseInt(targetSemester, 10);
     const baseDivs = Array.isArray(divisions) && divisions.length > 0 ? divisions : ['TE Comp 1', 'TE Comp 2', 'TE Comp 3'];
     const divAliases = expandDivisionAliases(baseDivs);
+    const normDivList = Array.from(new Set(baseDivs.map(normalizeDivisionName)));
 
     if (!targetSem || targetSem < 1 || targetSem > 8) {
       return res.status(400).json({ error: 'Valid target semester (1-8) required.' });
@@ -1214,7 +1347,7 @@ router.post('/term-rollover/switch-active-semester', async (req, res) => {
 
     res.json({
       success: true,
-      message: `Active working semester switched to Semester ${targetSem} for ${result.rows.length} students across ${divList.join(', ')}.`,
+      message: `Active working semester switched to Semester ${targetSem} for ${result.rows.length} students across ${normDivList.join(', ')}.`,
       updatedStudents: result.rows.length,
       currentSemester: targetSem
     });

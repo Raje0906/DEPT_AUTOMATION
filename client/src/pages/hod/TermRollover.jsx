@@ -2,6 +2,44 @@ import React, { useEffect, useState } from 'react';
 import api from '../../api/axios';
 import toast from 'react-hot-toast';
 
+const COHORT_RULES = {
+  SE: {
+    label: 'SE (Second Year)',
+    defaultDivisions: ['SE Comp 1', 'SE Comp 2', 'SE Comp 3', 'SE Comp 4'],
+    allowedFromSems: [3, 4],
+    semLabels: {
+      3: 'Semester 3 (SE Sem 1 - Odd Term)',
+      4: 'Semester 4 (SE Sem 2 - Even Term)',
+      5: 'Semester 5 (Promotes SE → TE)',
+    },
+  },
+  TE: {
+    label: 'TE (Third Year)',
+    defaultDivisions: ['TE Comp 1', 'TE Comp 2', 'TE Comp 3'],
+    allowedFromSems: [5, 6],
+    semLabels: {
+      5: 'Semester 5 (TE Sem 1 - Odd Term)',
+      6: 'Semester 6 (TE Sem 2 - Even Term)',
+      7: 'Semester 7 (Promotes TE → BE)',
+    },
+  },
+};
+
+function matchesCohortDivision(div, cohort) {
+  return new RegExp(`^${cohort}(\\s|$)`, 'i').test(String(div || '').trim());
+}
+
+function mapDivYearPrefix(div, targetYear) {
+  const clean = String(div || '').trim();
+  if (/^(FE|SE|TE|BE)\s+Comp\s+\d+$/i.test(clean)) {
+    return clean.replace(/^(FE|SE|TE|BE)/i, targetYear);
+  }
+  if (/^(FE|SE|TE|BE)\s+\d+$/i.test(clean)) {
+    return clean.replace(/^(FE|SE|TE|BE)\s+(\d+)$/i, `${targetYear} Comp $2`);
+  }
+  return clean;
+}
+
 export default function TermRollover() {
   const [statusData, setStatusData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -10,7 +48,8 @@ export default function TermRollover() {
   const [executing, setExecuting] = useState(false);
   const [switching, setSwitching] = useState(false);
 
-  // Form State
+  // Form State (Cohort-locked: SE -> 3->4, 4->5(TE); TE -> 5->6, 6->7(BE))
+  const [cohort, setCohort] = useState('TE');
   const [fromSem, setFromSem] = useState(5);
   const [toSem, setToSem] = useState(6);
   const [academicYear, setAcademicYear] = useState('2026-27');
@@ -29,15 +68,27 @@ export default function TermRollover() {
   // Quick switcher target
   const [quickSwitchSem, setQuickSwitchSem] = useState(6);
 
-  const fetchStatus = () => {
+  const getCohortDivisionsFromStatus = (data, targetCohort) => {
+    const dbDivs = Array.from(
+      new Set(
+        (data?.studentBreakdown || [])
+          .map(b => b.division)
+          .filter(d => matchesCohortDivision(d, targetCohort))
+      )
+    );
+    return dbDivs.length > 0 ? dbDivs : COHORT_RULES[targetCohort].defaultDivisions;
+  };
+
+  const fetchStatus = (activeCohort = cohort) => {
     setLoading(true);
     api.get(`/hod/term-rollover/status?academic_year=${encodeURIComponent(academicYear)}`)
       .then(res => {
         setStatusData(res.data);
-        const liveDivs = Array.from(new Set((res.data?.studentBreakdown || []).map(b => b.division).filter(Boolean)));
-        if (liveDivs.length > 0) {
-          setSelectedDivisions(prev => prev.some(d => liveDivs.includes(d)) ? prev : liveDivs);
-        }
+        const cohortDivs = getCohortDivisionsFromStatus(res.data, activeCohort);
+        setSelectedDivisions(prev => {
+          const filtered = prev.filter(d => matchesCohortDivision(d, activeCohort) && cohortDivs.includes(d));
+          return filtered.length > 0 ? filtered : cohortDivs;
+        });
       })
       .catch(err => {
         console.error(err);
@@ -47,14 +98,35 @@ export default function TermRollover() {
   };
 
   useEffect(() => {
-    fetchStatus();
+    fetchStatus(cohort);
   }, [academicYear]);
+
+  const handleCohortChange = (nextCohort) => {
+    if (nextCohort === cohort) return;
+    const rule = COHORT_RULES[nextCohort];
+    const defaultFrom = rule.allowedFromSems[0];
+    setCohort(nextCohort);
+    setFromSem(defaultFrom);
+    setToSem(defaultFrom + 1);
+    setSelectedDivisions(getCohortDivisionsFromStatus(statusData, nextCohort));
+    setRollbackFromSem(defaultFrom + 1);
+    setRollbackToSem(defaultFrom);
+    setQuickSwitchSem(defaultFrom + 1);
+  };
+
+  const handleFromSemChange = (nextFrom) => {
+    const allowed = COHORT_RULES[cohort].allowedFromSems;
+    const validFrom = allowed.includes(nextFrom) ? nextFrom : allowed[0];
+    setFromSem(validFrom);
+    setToSem(validFrom + 1);
+  };
 
   // Load preview whenever key parameters change
   useEffect(() => {
     if (fromSem && toSem && fromSem !== toSem && selectedDivisions.length > 0) {
       setLoadingPreview(true);
       api.post('/hod/term-rollover/preview', {
+        cohort,
         fromSemester: fromSem,
         toSemester: toSem,
         academicYear,
@@ -66,7 +138,7 @@ export default function TermRollover() {
     } else {
       setPreviewData(null);
     }
-  }, [fromSem, toSem, academicYear, selectedDivisions]);
+  }, [cohort, fromSem, toSem, academicYear, selectedDivisions]);
 
   const toggleDivision = (div) => {
     if (selectedDivisions.includes(div)) {
@@ -84,12 +156,16 @@ export default function TermRollover() {
       return;
     }
 
-    const confirmMsg = `Are you sure you want to transition ${previewData?.eligibleStudentsCount || 0} students from Semester ${fromSem} to Semester ${toSem} (${academicYear})?\n\nThis will promote students, allocate Semester ${toSem} subjects, and initialize clean marks entry sheets.`;
+    const promoLine = previewData?.promotesYear
+      ? `\n• Auto-promotes Class Year: ${previewData.fromYear} → ${previewData.toYear} (${previewData.targetDivisions?.join(', ')})`
+      : '';
+    const confirmMsg = `Are you sure you want to transition ${previewData?.eligibleStudentsCount || 0} ${cohort} student(s) from Semester ${fromSem} to Semester ${toSem} (${academicYear})?${promoLine}\n\nThis will update semester status, allocate Semester ${toSem} subjects, and initialize clean evaluation sheets.`;
     if (!window.confirm(confirmMsg)) return;
 
     setExecuting(true);
     try {
       const res = await api.post('/hod/term-rollover/execute', {
+        cohort,
         fromSemester: fromSem,
         toSemester: toSem,
         academicYear,
@@ -100,7 +176,7 @@ export default function TermRollover() {
       });
 
       toast.success(res.data.message || 'Term Rollover completed successfully!');
-      fetchStatus();
+      fetchStatus(cohort);
     } catch (err) {
       toast.error(err.response?.data?.error || 'Rollover execution failed');
     } finally {
@@ -108,16 +184,29 @@ export default function TermRollover() {
     }
   };
 
+  const getRollbackMatchDivisions = (fromS) => {
+    if (fromS === 5 && cohort === 'SE') return selectedDivisions.map(d => mapDivYearPrefix(d, 'TE'));
+    if (fromS === 7 && cohort === 'TE') return selectedDivisions.map(d => mapDivYearPrefix(d, 'BE'));
+    return selectedDivisions;
+  };
+
   const handleRollback = async () => {
     if (rollbackFromSem === rollbackToSem) {
       toast.error('Current and Previous semesters cannot be the same!');
       return;
     }
+    const targetRollbackDivs = getRollbackMatchDivisions(rollbackFromSem);
     const studentsInFromSem = (statusData?.studentBreakdown || [])
-      .filter(b => Number(b.current_semester) === Number(rollbackFromSem) && selectedDivisions.includes(b.division))
+      .filter(b => Number(b.current_semester) === Number(rollbackFromSem) && targetRollbackDivs.includes(b.division))
       .reduce((sum, b) => sum + parseInt(b.student_count, 10), 0);
 
-    const confirmMsg = `TEST ROLLBACK: Move ${studentsInFromSem} student(s) back from Semester ${rollbackFromSem} to Semester ${rollbackToSem} (${selectedDivisions.join(', ')})?`
+    const yearRestoreNote = (rollbackFromSem === 5 && rollbackToSem === 4)
+      ? ' (also restores TE → SE)'
+      : (rollbackFromSem === 7 && rollbackToSem === 6)
+        ? ' (also restores BE → TE)'
+        : '';
+
+    const confirmMsg = `TEST ROLLBACK: Move ${studentsInFromSem} student(s) back from Semester ${rollbackFromSem} to Semester ${rollbackToSem}${yearRestoreNote} (${targetRollbackDivs.join(', ')})?`
       + (cleanupTestMappings || cleanupDraftStatus
         ? `\n\nThis will also clean up test Semester ${rollbackFromSem} faculty mappings & draft result sheets (blocked automatically if any marks or published results exist).`
         : '');
@@ -129,13 +218,13 @@ export default function TermRollover() {
         fromSemester: rollbackFromSem,
         toSemester: rollbackToSem,
         academicYear,
-        divisions: selectedDivisions,
+        divisions: targetRollbackDivs,
         revertStudents: true,
         cleanupTestMappings,
         cleanupDraftStatus,
       });
       toast.success(res.data.message || 'Rolled back to previous semester cleanly!');
-      fetchStatus();
+      fetchStatus(cohort);
     } catch (err) {
       toast.error(err.response?.data?.error || 'Rollback failed');
     } finally {
@@ -154,7 +243,7 @@ export default function TermRollover() {
         divisions: selectedDivisions
       });
       toast.success(res.data.message);
-      fetchStatus();
+      fetchStatus(cohort);
     } catch (err) {
       toast.error(err.response?.data?.error || 'Switch failed');
     } finally {
@@ -162,17 +251,14 @@ export default function TermRollover() {
     }
   };
 
-  const availableDivisions = Array.from(
-    new Set([
-      ...((statusData?.studentBreakdown || []).map(b => b.division).filter(Boolean)),
-      ...(selectedDivisions || []),
-    ])
-  );
-  if (availableDivisions.length === 0) availableDivisions.push('TE Comp 1', 'TE Comp 2', 'TE Comp 3');
-
+  const availableDivisions = getCohortDivisionsFromStatus(statusData, cohort);
+  const rollbackMatchDivisions = getRollbackMatchDivisions(rollbackFromSem);
   const rollbackEligibleCount = (statusData?.studentBreakdown || [])
-    .filter(b => Number(b.current_semester) === Number(rollbackFromSem) && selectedDivisions.includes(b.division))
+    .filter(b => Number(b.current_semester) === Number(rollbackFromSem) && rollbackMatchDivisions.includes(b.division))
     .reduce((sum, b) => sum + parseInt(b.student_count, 10), 0);
+
+  const activeCohortRule = COHORT_RULES[cohort];
+  const isYearPromotion = (cohort === 'SE' && fromSem === 4 && toSem === 5) || (cohort === 'TE' && fromSem === 6 && toSem === 7);
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 w-full max-w-6xl mx-auto space-y-6">
@@ -275,8 +361,46 @@ export default function TermRollover() {
               </span>
             </div>
 
-            <div className="p-6 space-y-6">
-              {/* Step 1: Semester Selectors */}
+            <div className="p-4 sm:p-6 space-y-6">
+              {/* Step 0: Cohort Selector (SE vs TE) */}
+              <div className="space-y-2 pb-5 border-b border-rule">
+                <label className="input-label">
+                  Class Cohort (Allowed Paths Only)
+                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {(['SE', 'TE']).map((key) => {
+                    const active = cohort === key;
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => handleCohortChange(key)}
+                        className={`p-3.5 rounded border text-left transition-colors ${
+                          active
+                            ? 'bg-navy text-white border-navy shadow-sm'
+                            : 'bg-white text-ink border-rule hover:bg-paper'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-sm font-bold">{COHORT_RULES[key].label}</span>
+                          <span className={`text-[10px] font-mono px-2 py-0.5 rounded uppercase font-semibold ${
+                            active ? 'bg-white/15 text-white' : 'bg-paper text-draft border border-rule'
+                          }`}>
+                            {key === 'SE' ? 'Sem 3→4, 4→5 (TE)' : 'Sem 5→6, 6→7 (BE)'}
+                          </span>
+                        </div>
+                        <p className={`text-xs mt-1 ${active ? 'text-blue-100' : 'text-draft'}`}>
+                          {key === 'SE'
+                            ? 'Only Sem 3 → 4 or Sem 4 → 5 allowed. After Sem 4 → 5, SE students automatically promote to TE.'
+                            : 'Only Sem 5 → 6 or Sem 6 → 7 allowed. After Sem 6 → 7, TE students automatically promote to BE.'}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Step 1: Semester Selectors (Locked to valid transitions) */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-5 pb-6 border-b border-rule">
                 {/* Source Semester */}
                 <div className="space-y-1.5">
@@ -285,12 +409,12 @@ export default function TermRollover() {
                   </label>
                   <select
                     value={fromSem}
-                    onChange={(e) => setFromSem(parseInt(e.target.value, 10))}
+                    onChange={(e) => handleFromSemChange(parseInt(e.target.value, 10))}
                     className="input-field font-semibold"
                   >
-                    {[1, 2, 3, 4, 5, 6, 7].map(s => (
+                    {activeCohortRule.allowedFromSems.map(s => (
                       <option key={s} value={s}>
-                        Semester {s} {s === 5 ? '(TE Semester 1 - Odd Term)' : s === 3 ? '(SE Sem 1)' : s === 7 ? '(BE Sem 1)' : ''}
+                        {activeCohortRule.semLabels[s] || `Semester ${s}`}
                       </option>
                     ))}
                   </select>
@@ -309,15 +433,20 @@ export default function TermRollover() {
                     onChange={(e) => setToSem(parseInt(e.target.value, 10))}
                     className="input-field font-semibold border-navy"
                   >
-                    {[2, 3, 4, 5, 6, 7, 8].map(s => (
-                      <option key={s} value={s}>
-                        Semester {s} {s === 6 ? '(TE Semester 2 - Even Term)' : s === 4 ? '(SE Sem 2)' : s === 8 ? '(BE Sem 2)' : ''}
-                      </option>
-                    ))}
+                    <option value={fromSem + 1}>
+                      {activeCohortRule.semLabels[fromSem + 1] || `Semester ${fromSem + 1}`}
+                    </option>
                   </select>
-                  <p className="text-xs text-navy font-medium">
-                    Fresh evaluations, marks sheets, and assignment trackers will open for this semester.
-                  </p>
+                  {isYearPromotion ? (
+                    <p className="text-xs text-maroon font-semibold">
+                      Auto-Promotion: All selected {cohort} students will automatically move to{' '}
+                      <strong>{cohort === 'SE' ? 'TE (Third Year)' : 'BE (Final Year)'}</strong> in Semester {toSem}.
+                    </p>
+                  ) : (
+                    <p className="text-xs text-navy font-medium">
+                      Fresh evaluations, marks sheets, and assignment trackers will open for Semester {toSem}.
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -408,10 +537,15 @@ export default function TermRollover() {
                 <div className="text-center py-4 text-xs text-draft">Calculating transition impact…</div>
               ) : previewData ? (
                 <div className="bg-blue-50/70 border border-blue-200 rounded p-4">
-                  <div className="mb-2">
+                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                     <h3 className="text-xs font-bold text-navy uppercase tracking-wider">
                       Simulation Preview: Transition to Semester {toSem}
                     </h3>
+                    {previewData.promotesYear && (
+                      <span className="px-2 py-0.5 text-[10px] font-mono font-bold uppercase bg-amber-100 text-maroon border border-amber-300 rounded">
+                        Auto Year Promotion: {previewData.fromYear} → {previewData.toYear} ({previewData.targetDivisions?.join(', ')})
+                      </span>
+                    )}
                   </div>
 
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs text-ink">
@@ -472,7 +606,7 @@ export default function TermRollover() {
                 </p>
               </div>
               <div className="text-xs font-mono text-ink bg-paper px-3 py-1.5 border border-rule rounded">
-                In Sem {rollbackFromSem} ({selectedDivisions.join(', ')}): <strong>{rollbackEligibleCount}</strong> student(s)
+                In Sem {rollbackFromSem} ({rollbackMatchDivisions.join(', ')}): <strong>{rollbackEligibleCount}</strong> student(s)
               </div>
             </div>
 
@@ -552,10 +686,11 @@ export default function TermRollover() {
                 onChange={(e) => setQuickSwitchSem(parseInt(e.target.value, 10))}
                 className="input-field w-auto py-1.5 text-xs font-semibold"
               >
+                <option value={3}>Semester 3 (SE Sem 1)</option>
+                <option value={4}>Semester 4 (SE Sem 2)</option>
                 <option value={5}>Semester 5 (TE Sem 1)</option>
                 <option value={6}>Semester 6 (TE Sem 2)</option>
                 <option value={7}>Semester 7 (BE Sem 1)</option>
-                <option value={8}>Semester 8 (BE Sem 2)</option>
               </select>
 
               <button
