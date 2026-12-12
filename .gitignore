@@ -29,3 +29,6 @@ scratch/
 *.swp
 *.DS_Store
 Thumbs.db
+
+# Independent Research Paper Workspace (keep out of DEPT AUTOMATION repo)
+RESEARCH PAPER/
