@@ -54,11 +54,16 @@ export default function StudentLabTracker() {
 
   const handleUploadSubmit = async (e) => {
     e.preventDefault();
-    if (!uploadTask || !pdfFile) return toast.error('Choose your handwritten PDF file first');
-    if (!handwrittenConfirmed) return toast.error('Confirm that the PDF contains your handwritten work');
+    if (!uploadTask) return;
+    const isDriveMode = data?.storageMode === 'drive_link';
+    if (!pdfFile && !isDriveMode) return toast.error('Choose your handwritten PDF file first');
+    if (isDriveMode && !pdfFile && !/^https?:\/\/\S+$/i.test(submissionUrl.trim())) {
+      return toast.error('Paste a valid Google Drive / OneDrive PDF link (https://...)');
+    }
+    if (!handwrittenConfirmed) return toast.error('Confirm that the submission contains your handwritten work');
 
     const fd = new FormData();
-    fd.append('file', pdfFile);
+    if (pdfFile) fd.append('file', pdfFile);
     fd.append('submission_url', submissionUrl.trim());
     fd.append('student_note', studentNote.trim());
 
@@ -68,12 +73,12 @@ export default function StudentLabTracker() {
         headers: { 'Content-Type': 'multipart/form-data' },
       });
       toast.success(
-        res.data?.submission?.handwriting_note || 'Handwritten PDF uploaded for faculty review!'
+        res.data?.submission?.handwriting_note || 'Submission uploaded for faculty review!'
       );
       setUploadTask(null);
       loadOverview();
     } catch (err) {
-      toast.error(err.response?.data?.error || 'Upload failed — check that PDF is scanned handwritten work');
+      toast.error(err.response?.data?.error || 'Upload failed — verify your handwritten PDF or link');
     } finally {
       setUploading(false);
     }
@@ -82,6 +87,15 @@ export default function StudentLabTracker() {
   const openUploadedPdf = async (submissionId) => {
     try {
       const res = await api.get(`/lab-tracker/submissions/${submissionId}/file`, { responseType: 'blob' });
+      const contentType = res.headers?.['content-type'] || '';
+      if (contentType.includes('application/json')) {
+        const text = await res.data.text();
+        const json = JSON.parse(text);
+        if (json.redirectUrl) {
+          window.open(json.redirectUrl, '_blank', 'noopener,noreferrer');
+          return;
+        }
+      }
       const blobUrl = URL.createObjectURL(new Blob([res.data], { type: 'application/pdf' }));
       window.open(blobUrl, '_blank', 'noopener,noreferrer');
       setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
@@ -211,12 +225,23 @@ export default function StudentLabTracker() {
                           <td className="p-3">
                             {t.file_name ? (
                               <div className="space-y-0.5">
-                                <button
-                                  onClick={() => openUploadedPdf(t.submission_id)}
-                                  className="text-navy font-semibold hover:underline text-left"
-                                >
-                                  {t.file_name}
-                                </button>
+                                {t.submission_url && (!t.file_size || t.file_size === 0) ? (
+                                  <a
+                                    href={t.submission_url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="text-navy font-semibold hover:underline text-left block"
+                                  >
+                                    {t.file_name} ↗
+                                  </a>
+                                ) : (
+                                  <button
+                                    onClick={() => openUploadedPdf(t.submission_id)}
+                                    className="text-navy font-semibold hover:underline text-left"
+                                  >
+                                    {t.file_name}
+                                  </button>
+                                )}
                                 <p className="text-2xs text-draft">
                                   {t.submitted_date} · {t.is_on_time !== false ? 'On Time' : 'Late'}
                                   {t.marks_obtained !== null ? ` · Marks: ${t.marks_obtained}/${t.max_marks}` : ''}
@@ -302,9 +327,13 @@ export default function StudentLabTracker() {
             </div>
 
             <div className="text-sm">
-              <label className="block text-xs font-semibold text-ink mb-1">Select Scanned Handwritten PDF *</label>
+              <label className="block text-xs font-semibold text-ink mb-1">
+                {data?.storageMode === 'drive_link'
+                  ? 'Upload PDF (optional in Drive-Link Mode)'
+                  : 'Select Scanned Handwritten PDF *'}
+              </label>
               <input
-                required
+                required={data?.storageMode !== 'drive_link'}
                 type="file"
                 accept=".pdf,application/pdf"
                 onChange={handleFilePick}
@@ -318,12 +347,17 @@ export default function StudentLabTracker() {
             </div>
 
             <div className="text-sm">
-              <label className="block text-xs text-draft mb-1">Optional Code / Output Link (GitHub / Colab)</label>
+              <label className="block text-xs text-draft mb-1">
+                {data?.storageMode === 'drive_link'
+                  ? 'Google Drive / OneDrive Handwritten PDF Link *'
+                  : 'Optional Code / Output Link (GitHub / Colab)'}
+              </label>
               <input
+                required={data?.storageMode === 'drive_link' && !pdfFile}
                 type="url"
                 value={submissionUrl}
                 onChange={e => setSubmissionUrl(e.target.value)}
-                placeholder="https://github.com/..."
+                placeholder={data?.storageMode === 'drive_link' ? 'https://drive.google.com/file/d/...' : 'https://github.com/...'}
                 className="w-full px-3 py-1.5 text-xs border border-rule rounded-sm"
               />
             </div>

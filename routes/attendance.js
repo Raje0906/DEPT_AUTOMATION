@@ -1,6 +1,7 @@
 const express = require('express');
 const multer = require('multer');
 const pool = require('../db/pool');
+const ttlCache = require('../services/ttlCache');
 const { verifyToken, requireRole } = require('../middleware/auth');
 const { z, validateBody, validateIntParam, spreadsheetFileFilter } = require('../middleware/validate');
 const {
@@ -209,6 +210,7 @@ router.post('/sessions', requireRole('faculty', 'hod'), validateBody(saveSession
     });
 
     res.json({ success: true, ...result });
+    ttlCache.invalidate('att:');
   } catch (err) {
     console.error('[Attendance] Save session error:', err.message);
     res.status(err.statusCode || 500).json({ error: err.statusCode && err.statusCode < 500 ? err.message : 'Failed to save attendance session' });
@@ -330,6 +332,7 @@ router.post('/import', requireRole('faculty', 'hod'), upload.single('file'), asy
     });
 
     res.json({ success: true, ...result });
+    ttlCache.invalidate('att:');
   } catch (err) {
     console.error('[Attendance] Import error:', err.message);
     res.status(err.statusCode || 500).json({ error: err.statusCode && err.statusCode < 500 ? err.message : 'Failed to import attendance sheet' });
@@ -359,6 +362,7 @@ router.post('/rollup', requireRole('faculty', 'hod'), async (req, res) => {
         userId: req.user.id,
       });
       await client.query('COMMIT');
+      ttlCache.invalidate('att:');
       res.json({ success: true, ...result });
     } catch (e) {
       await client.query('ROLLBACK');
@@ -644,6 +648,7 @@ router.put('/leaves/:id/decide', requireRole('faculty', 'hod'), validateIntParam
     }
 
     res.json({ success: true, leave: updated.rows[0] });
+    ttlCache.invalidate('att:');
   } catch (err) {
     console.error('[Attendance] Decide leave error:', err.message);
     res.status(500).json({ error: 'Failed to update leave status' });
@@ -820,6 +825,7 @@ router.post('/sync-term-work', requireRole('hod', 'faculty'), async (req, res) =
       facultyId: req.user.faculty_id,
     });
     res.json({ success: true, ...result });
+    ttlCache.invalidate('att:');
   } catch (err) {
     console.error('[Attendance] Term Work sync error:', err.message);
     res.status(500).json({ error: 'Failed to sync Term Work attendance marks' });
@@ -849,41 +855,49 @@ router.get('/student/today', requireRole('student'), async (req, res) => {
     const academicYear = req.query.academic_year || '2026-27';
     const dayOfWeek = getIsoDayOfWeek(dateStr);
 
-    const [holidayRes, slotsRes] = await Promise.all([
-      pool.query(
-        `SELECT title, applies_to_division FROM academic_holidays WHERE holiday_date = $1 AND academic_year = $2`,
-        [dateStr, academicYear]
-      ),
-      pool.query(
-        `SELECT ts.id AS timetable_slot_id, ts.slot_number, ts.start_time, ts.end_time,
-                ts.subject_id, ts.subject_label, ts.session_type, ts.lab_batch, ts.room_no, ts.faculty_abbr,
-                u.name AS faculty_name,
-                sess.id AS session_id, sess.status AS session_status, sess.topic_covered,
-                ar.status AS attendance_status, ar.remarks
-         FROM timetable_slots ts
-         LEFT JOIN faculty f ON f.id = ts.faculty_id
-         LEFT JOIN users u ON u.id = f.user_id
-         LEFT JOIN attendance_sessions sess
-           ON sess.timetable_slot_id = ts.id AND sess.session_date = $2
-         LEFT JOIN attendance_records ar
-           ON ar.session_id = sess.id AND ar.student_id = $5
-         WHERE ts.academic_year = $1
-           AND LOWER(TRIM(ts.division)) = LOWER(TRIM($3))
-           AND ts.day_of_week = $4
-           AND ts.is_active = TRUE
-           AND (ts.lab_batch = 'ALL' OR $6 = '' OR UPPER(TRIM(ts.lab_batch)) = UPPER(TRIM($6)))
-         ORDER BY ts.slot_number ASC`,
-        [academicYear, dateStr, student.division, dayOfWeek, student.id, student.lab_batch || '']
-      ),
-    ]);
+    const payload = await ttlCache.getOrSet(
+      `att:today:${req.user.id}:${dateStr}:${academicYear}`,
+      45 * 1000,
+      async () => {
+        const [holidayRes, slotsRes] = await Promise.all([
+          pool.query(
+            `SELECT title, applies_to_division FROM academic_holidays WHERE holiday_date = $1 AND academic_year = $2`,
+            [dateStr, academicYear]
+          ),
+          pool.query(
+            `SELECT ts.id AS timetable_slot_id, ts.slot_number, ts.start_time, ts.end_time,
+                    ts.subject_id, ts.subject_label, ts.session_type, ts.lab_batch, ts.room_no, ts.faculty_abbr,
+                    u.name AS faculty_name,
+                    sess.id AS session_id, sess.status AS session_status, sess.topic_covered,
+                    ar.status AS attendance_status, ar.remarks
+             FROM timetable_slots ts
+             LEFT JOIN faculty f ON f.id = ts.faculty_id
+             LEFT JOIN users u ON u.id = f.user_id
+             LEFT JOIN attendance_sessions sess
+               ON sess.timetable_slot_id = ts.id AND sess.session_date = $2
+             LEFT JOIN attendance_records ar
+               ON ar.session_id = sess.id AND ar.student_id = $5
+             WHERE ts.academic_year = $1
+               AND LOWER(TRIM(ts.division)) = LOWER(TRIM($3))
+               AND ts.day_of_week = $4
+               AND ts.is_active = TRUE
+               AND (ts.lab_batch = 'ALL' OR $6 = '' OR UPPER(TRIM(ts.lab_batch)) = UPPER(TRIM($6)))
+             ORDER BY ts.slot_number ASC`,
+            [academicYear, dateStr, student.division, dayOfWeek, student.id, student.lab_batch || '']
+          ),
+        ]);
 
-    res.json({
-      student,
-      date: dateStr,
-      day_of_week: dayOfWeek,
-      holidays: holidayRes.rows,
-      slots: slotsRes.rows,
-    });
+        return {
+          student,
+          date: dateStr,
+          day_of_week: dayOfWeek,
+          holidays: holidayRes.rows,
+          slots: slotsRes.rows,
+        };
+      }
+    );
+
+    res.json(payload);
   } catch (err) {
     console.error('[Attendance] Student today error:', err.message);
     res.status(500).json({ error: 'Failed to load today classes' });
@@ -932,57 +946,66 @@ router.get('/student/summary', requireRole('student'), async (req, res) => {
     if (!student) return res.status(404).json({ error: 'Student profile not found' });
 
     const academicYear = req.query.academic_year || '2026-27';
-    const settings = await getAttendanceSettings(academicYear, student.current_semester);
+    const payload = await ttlCache.getOrSet(
+      `att:summary:${req.user.id}:${academicYear}`,
+      60 * 1000,
+      async () => {
+        const [settings, subjRes] = await Promise.all([
+          getAttendanceSettings(academicYear, student.current_semester),
+          pool.query(
+            `SELECT sub.id AS subject_id, sub.code AS subject_code, sub.name AS subject_name, sub.subject_type,
+                    COALESCE(SUM(sma.total_lectures), 0)::int AS total_lectures,
+                    COALESCE(SUM(sma.attended_lectures), 0)::int AS attended_lectures,
+                    COALESCE(SUM(sma.od_medical_lectures), 0)::int AS od_lectures
+             FROM student_monthly_attendance sma
+             JOIN subjects sub ON sub.id = sma.subject_id
+             WHERE sma.student_id = $1 AND sma.academic_year = $2 AND sma.session_type = 'ALL'
+             GROUP BY sub.id, sub.code, sub.name, sub.subject_type
+             ORDER BY sub.code ASC`,
+            [student.id, academicYear]
+          ),
+        ]);
 
-    const subjRes = await pool.query(
-      `SELECT sub.id AS subject_id, sub.code AS subject_code, sub.name AS subject_name, sub.subject_type,
-              COALESCE(SUM(sma.total_lectures), 0)::int AS total_lectures,
-              COALESCE(SUM(sma.attended_lectures), 0)::int AS attended_lectures,
-              COALESCE(SUM(sma.od_medical_lectures), 0)::int AS od_lectures
-       FROM student_monthly_attendance sma
-       JOIN subjects sub ON sub.id = sma.subject_id
-       WHERE sma.student_id = $1 AND sma.academic_year = $2 AND sma.session_type = 'ALL'
-       GROUP BY sub.id, sub.code, sub.name, sub.subject_type
-       ORDER BY sub.code ASC`,
-      [student.id, academicYear]
+        let overallTotal = 0;
+        let overallAttended = 0;
+        let overallOd = 0;
+
+        const subjects = subjRes.rows.map(r => {
+          overallTotal += r.total_lectures;
+          overallAttended += r.attended_lectures;
+          overallOd += r.od_lectures;
+          const calc = calculateAttendancePercentage(
+            r.attended_lectures,
+            r.total_lectures,
+            r.od_lectures,
+            settings.include_od_in_percentage
+          );
+          const advisor = computeRecoveryAdvisor(calc.attendedEffective, calc.total, settings.min_threshold);
+          return { ...r, ...calc, ...advisor };
+        });
+
+        const overallCalc = calculateAttendancePercentage(
+          overallAttended,
+          overallTotal,
+          overallOd,
+          settings.include_od_in_percentage
+        );
+        const overallAdvisor = computeRecoveryAdvisor(
+          overallCalc.attendedEffective,
+          overallCalc.total,
+          settings.min_threshold
+        );
+
+        return {
+          student,
+          settings,
+          overall: { ...overallCalc, ...overallAdvisor },
+          subjects,
+        };
+      }
     );
 
-    let overallTotal = 0;
-    let overallAttended = 0;
-    let overallOd = 0;
-
-    const subjects = subjRes.rows.map(r => {
-      overallTotal += r.total_lectures;
-      overallAttended += r.attended_lectures;
-      overallOd += r.od_lectures;
-      const calc = calculateAttendancePercentage(
-        r.attended_lectures,
-        r.total_lectures,
-        r.od_lectures,
-        settings.include_od_in_percentage
-      );
-      const advisor = computeRecoveryAdvisor(calc.attendedEffective, calc.total, settings.min_threshold);
-      return { ...r, ...calc, ...advisor };
-    });
-
-    const overallCalc = calculateAttendancePercentage(
-      overallAttended,
-      overallTotal,
-      overallOd,
-      settings.include_od_in_percentage
-    );
-    const overallAdvisor = computeRecoveryAdvisor(
-      overallCalc.attendedEffective,
-      overallCalc.total,
-      settings.min_threshold
-    );
-
-    res.json({
-      student,
-      settings,
-      overall: { ...overallCalc, ...overallAdvisor },
-      subjects,
-    });
+    res.json(payload);
   } catch (err) {
     console.error('[Attendance] Student summary error:', err.message);
     res.status(500).json({ error: 'Failed to load attendance summary' });

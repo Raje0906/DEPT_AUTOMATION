@@ -1,4 +1,7 @@
 const { PDFParse } = require('pdf-parse');
+const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
 const pool = require('../db/pool');
 const {
   ROLL_NO_ORDER_SQL,
@@ -7,11 +10,21 @@ const {
   getAttendanceSettings,
 } = require('./attendanceService');
 
+const LAB_UPLOAD_DIR = path.resolve(
+  process.env.LAB_UPLOAD_DIR || path.join(__dirname, '..', 'uploads', 'lab_pdfs')
+);
+
+function getPdfStorageMode() {
+  const mode = String(process.env.PDF_STORAGE_MODE || 'db').toLowerCase().trim();
+  if (mode === 'disk' || mode === 'drive_link' || mode === 'db') return mode;
+  return 'db';
+}
+
 const SUBMISSION_META_COLS = `
   id, task_id, student_id, status, submitted_date, is_on_time,
   marks_obtained, remarks, file_name, file_mime, file_size,
-  submission_url, student_note, handwriting_status, handwriting_note,
-  checked_by_faculty_id, checked_at, updated_at
+  file_storage_path, submission_url, student_note, handwriting_status,
+  handwriting_note, checked_by_faculty_id, checked_at, updated_at
 `;
 
 function round2(n) {
@@ -640,6 +653,7 @@ async function getStudentLabOverview({ userId, semester = 5, academicYear = '202
   });
 
   return {
+    storageMode: getPdfStorageMode(),
     student: {
       id: student.id,
       name: student.name,
@@ -764,6 +778,7 @@ async function analyzeHandwrittenPdf(buffer) {
  * Student submits handwritten PDF for a lab experiment/assignment.
  */
 async function submitStudentLabPdf({ userId, taskId, file, submissionUrl = '', studentNote = '' }) {
+  const storageMode = getPdfStorageMode();
   const stRes = await pool.query(
     `SELECT id, division, current_semester, lab_batch FROM students WHERE user_id = $1`,
     [userId]
@@ -790,7 +805,7 @@ async function submitStudentLabPdf({ userId, taskId, file, submissionUrl = '', s
   }
 
   const existingRes = await pool.query(
-    `SELECT id, status FROM lab_task_submissions WHERE task_id = $1 AND student_id = $2`,
+    `SELECT id, status, file_storage_path FROM lab_task_submissions WHERE task_id = $1 AND student_id = $2`,
     [task.id, student.id]
   );
   if (existingRes.rows[0]?.status === 'CHECKED') {
@@ -799,7 +814,56 @@ async function submitStudentLabPdf({ userId, taskId, file, submissionUrl = '', s
     throw err;
   }
 
-  const hwCheck = await analyzeHandwrittenPdf(file.buffer);
+  const cleanUrl = String(submissionUrl || '').trim();
+  if (!file && storageMode !== 'drive_link') {
+    const err = new Error('Please select a handwritten PDF file (.pdf, max 10 MB).');
+    err.status = 400;
+    throw err;
+  }
+  if (!file && storageMode === 'drive_link') {
+    if (!/^https?:\/\/\S+$/i.test(cleanUrl)) {
+      const err = new Error('Please paste a valid Google Drive / OneDrive PDF share link (https://...).');
+      err.status = 400;
+      throw err;
+    }
+  }
+
+  let hwCheck = {
+    handwriting_status: 'EXTERNAL_LINK',
+    handwriting_note: 'Cloud PDF link submitted for instructor verification.',
+  };
+  let fileName = 'External PDF Link';
+  let fileMime = 'text/url';
+  let fileSize = 0;
+  let fileData = null;
+  let fileStoragePath = null;
+
+  if (file) {
+    hwCheck = await analyzeHandwrittenPdf(file.buffer);
+    fileName = file.originalname || 'handwritten_submission.pdf';
+    fileMime = 'application/pdf';
+    fileSize = file.size || file.buffer.length;
+
+    if (storageMode === 'disk') {
+      await fs.promises.mkdir(LAB_UPLOAD_DIR, { recursive: true });
+      const diskFileName = `${crypto.randomUUID()}.pdf`;
+      const absTarget = path.join(LAB_UPLOAD_DIR, diskFileName);
+      await fs.promises.writeFile(absTarget, file.buffer);
+      fileStoragePath = diskFileName;
+
+      // Remove stale disk PDF on replacement
+      const prevDisk = existingRes.rows[0]?.file_storage_path;
+      if (prevDisk) {
+        const prevAbs = path.resolve(LAB_UPLOAD_DIR, path.basename(prevDisk));
+        if (prevAbs.startsWith(LAB_UPLOAD_DIR)) {
+          fs.promises.unlink(prevAbs).catch(() => {});
+        }
+      }
+    } else {
+      fileData = file.buffer;
+    }
+  }
+
   const todayStr = new Date().toISOString().slice(0, 10);
   const dueDate = getDueDateForBatch(task, student.lab_batch);
   const isOnTime = dueDate ? todayStr <= dueDate : true;
@@ -807,8 +871,8 @@ async function submitStudentLabPdf({ userId, taskId, file, submissionUrl = '', s
   const saved = await pool.query(
     `INSERT INTO lab_task_submissions
        (task_id, student_id, status, submitted_date, is_on_time, file_name, file_mime, file_size, file_data,
-        submission_url, student_note, handwriting_status, handwriting_note, remarks, updated_at)
-     VALUES ($1, $2, 'SUBMITTED', $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, '', NOW())
+        file_storage_path, submission_url, student_note, handwriting_status, handwriting_note, remarks, updated_at)
+     VALUES ($1, $2, 'SUBMITTED', $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, '', NOW())
      ON CONFLICT (task_id, student_id)
      DO UPDATE SET
        status = 'SUBMITTED',
@@ -818,6 +882,7 @@ async function submitStudentLabPdf({ userId, taskId, file, submissionUrl = '', s
        file_mime = EXCLUDED.file_mime,
        file_size = EXCLUDED.file_size,
        file_data = EXCLUDED.file_data,
+       file_storage_path = EXCLUDED.file_storage_path,
        submission_url = EXCLUDED.submission_url,
        student_note = EXCLUDED.student_note,
        handwriting_status = EXCLUDED.handwriting_status,
@@ -829,11 +894,12 @@ async function submitStudentLabPdf({ userId, taskId, file, submissionUrl = '', s
       student.id,
       todayStr,
       isOnTime,
-      file.originalname || 'handwritten_submission.pdf',
-      'application/pdf',
-      file.size || file.buffer.length,
-      file.buffer,
-      submissionUrl || '',
+      fileName,
+      fileMime,
+      fileSize,
+      fileData,
+      fileStoragePath,
+      cleanUrl,
       studentNote || '',
       hwCheck.handwriting_status,
       hwCheck.handwriting_note,
@@ -907,6 +973,7 @@ async function reviewStudentSubmission({ submissionId, facultyId, isHod, status,
 async function getAuthorizedSubmissionFile({ submissionId, user }) {
   const res = await pool.query(
     `SELECT lts.id, lts.student_id, lts.file_name, lts.file_mime, lts.file_data,
+            lts.file_storage_path, lts.submission_url,
             lt.subject_id, lt.division, st.user_id AS student_user_id
      FROM lab_task_submissions lts
      JOIN lab_tasks lt ON lt.id = lts.task_id
@@ -914,8 +981,8 @@ async function getAuthorizedSubmissionFile({ submissionId, user }) {
      WHERE lts.id = $1`,
     [Number(submissionId)]
   );
-  if (res.rows.length === 0 || !res.rows[0].file_data) {
-    const err = new Error('Uploaded file not found');
+  if (res.rows.length === 0) {
+    const err = new Error('Submission not found');
     err.status = 404;
     throw err;
   }
@@ -945,10 +1012,29 @@ async function getAuthorizedSubmissionFile({ submissionId, user }) {
     throw err;
   }
 
+  let fileData = row.file_data;
+  if (!fileData && row.file_storage_path) {
+    const safeDiskName = path.basename(row.file_storage_path);
+    const absDiskPath = path.resolve(LAB_UPLOAD_DIR, safeDiskName);
+    if (absDiskPath.startsWith(LAB_UPLOAD_DIR) && fs.existsSync(absDiskPath)) {
+      fileData = await fs.promises.readFile(absDiskPath);
+    }
+  }
+
+  if (!fileData && row.submission_url) {
+    return { redirectUrl: row.submission_url };
+  }
+
+  if (!fileData) {
+    const err = new Error('Uploaded file not found');
+    err.status = 404;
+    throw err;
+  }
+
   return {
     fileName: row.file_name || `submission_${row.id}.pdf`,
     fileMime: row.file_mime || 'application/pdf',
-    fileData: row.file_data,
+    fileData,
   };
 }
 

@@ -170,9 +170,13 @@ process.on('unhandledRejection', (reason) => {
 
 async function start() {
   try {
-    console.log('[Boot] Verifying remote database schema & migrations...');
-    await runMigrations();
-    console.log('[Boot] Database schema verified successfully.');
+    if (process.env.SKIP_BOOT_MIGRATE === 'true') {
+      console.log('[Boot] SKIP_BOOT_MIGRATE=true; skipping startup schema check.');
+    } else {
+      console.log('[Boot] Verifying remote database schema & migrations...');
+      await runMigrations();
+      console.log('[Boot] Database schema verified successfully.');
+    }
 
     // Auto-seed in development if no users exist
     const pool = require('./db/pool');

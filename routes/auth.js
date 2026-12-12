@@ -1,5 +1,5 @@
 const express = require('express');
-const bcrypt = require('bcryptjs');
+const bcrypt = require('../services/passwordHash');
 const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
 const rateLimit = require('express-rate-limit');
@@ -27,6 +27,20 @@ const sensitiveAuthLimiter = rateLimit({
 const failedAttempts = new Map();
 const MAX_FAILED_ATTEMPTS = 5;
 const LOCKOUT_MS = 15 * 60 * 1000;
+const MAX_FAILED_MAP = 5000;
+
+function pruneFailedAttempts(now = Date.now()) {
+  for (const [k, v] of failedAttempts.entries()) {
+    if (v?.lockedUntil && now >= v.lockedUntil) {
+      failedAttempts.delete(k);
+    }
+  }
+  while (failedAttempts.size >= MAX_FAILED_MAP) {
+    const oldest = failedAttempts.keys().next().value;
+    if (oldest === undefined) break;
+    failedAttempts.delete(oldest);
+  }
+}
 
 function checkAccountLockout(key) {
   const entry = failedAttempts.get(key);
@@ -39,6 +53,9 @@ function checkAccountLockout(key) {
 }
 
 function recordFailedAttempt(key) {
+  if (failedAttempts.size >= MAX_FAILED_MAP) {
+    pruneFailedAttempts();
+  }
   const entry = failedAttempts.get(key) || { count: 0, lockedUntil: null };
   entry.count += 1;
   if (entry.count >= MAX_FAILED_ATTEMPTS) {

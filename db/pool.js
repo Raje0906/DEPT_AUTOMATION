@@ -16,13 +16,17 @@ function buildSslConfig() {
   return { rejectUnauthorized: process.env.DB_SSL_REJECT_UNAUTHORIZED === 'true' };
 }
 
+const DEFAULT_POOL_MAX = parseInt(process.env.DB_POOL_MAX || '20', 10);
+const DEFAULT_STATEMENT_TIMEOUT = parseInt(process.env.DB_STATEMENT_TIMEOUT || '15000', 10);
+
 const poolConfig = hasDatabaseUrl
   ? {
       connectionString: process.env.DATABASE_URL,
       ssl: buildSslConfig(),
-      max: parseInt(process.env.DB_POOL_MAX || '10', 10),
+      max: DEFAULT_POOL_MAX,
       idleTimeoutMillis: 30000,
       connectionTimeoutMillis: 15000,
+      statement_timeout: DEFAULT_STATEMENT_TIMEOUT,
       keepAlive: true,
       keepAliveInitialDelayMillis: 10000
     }
@@ -33,9 +37,10 @@ const poolConfig = hasDatabaseUrl
       user: process.env.DB_USER || 'postgres',
       password: String(process.env.DB_PASSWORD ?? 'postgres'),
       ssl: false,
-      max: parseInt(process.env.DB_POOL_MAX || '10', 10),
+      max: DEFAULT_POOL_MAX,
       idleTimeoutMillis: 30000,
-      connectionTimeoutMillis: 15000
+      connectionTimeoutMillis: 15000,
+      statement_timeout: DEFAULT_STATEMENT_TIMEOUT
     };
 
 const pool = new Pool(poolConfig);

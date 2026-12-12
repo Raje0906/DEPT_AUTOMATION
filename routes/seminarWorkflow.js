@@ -24,9 +24,24 @@ const upload = multer({
   fileFilter: spreadsheetFileFilter,
 });
 
-// In-memory cache for parsed upload sessions (keyed by sessionId)
-// Stores buffer & parsed workbook temporarily during the session so re-parsing doesn't require re-upload
+// Bounded in-memory cache for parsed upload sessions (keyed by sessionId)
 const uploadSessionCache = new Map();
+const MAX_UPLOAD_SESSIONS = 30;
+const UPLOAD_SESSION_TTL_MS = 30 * 60 * 1000;
+
+function pruneUploadSessions() {
+  const now = Date.now();
+  for (const [k, v] of uploadSessionCache.entries()) {
+    if (!v?.uploadedAt || now - v.uploadedAt.getTime() > UPLOAD_SESSION_TTL_MS) {
+      uploadSessionCache.delete(k);
+    }
+  }
+  while (uploadSessionCache.size >= MAX_UPLOAD_SESSIONS) {
+    const oldest = uploadSessionCache.keys().next().value;
+    if (oldest === undefined) break;
+    uploadSessionCache.delete(oldest);
+  }
+}
 
 // ─── Coordinator Auth Middleware (Strict 403 on every endpoint) ───────────────
 async function requireCoordinator(req, res, next) {
@@ -87,7 +102,8 @@ router.post('/:sessionId/upload', upload.single('file'), async (req, res) => {
       req.file.size
     );
 
-    // Cache the workbook in memory for subsequent mapping steps
+    // Cache the workbook in memory (bounded + TTL) for subsequent mapping steps
+    pruneUploadSessions();
     uploadSessionCache.set(sessionId, {
       wb,
       filename: req.file.originalname,

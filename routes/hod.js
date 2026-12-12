@@ -3,6 +3,7 @@ const pool = require('../db/pool');
 const { verifyToken, requireRole } = require('../middleware/auth');
 const { computeSGPA, computeCGPA, computeSubjectRollup } = require('../services/gradeCalculator');
 const { normalizeDivisionName } = require('../services/attendanceService');
+const ttlCache = require('../services/ttlCache');
 
 const ROLLOVER_TRANSITIONS = {
   '3->4': { cohort: 'SE', fromSem: 3, toSem: 4, fromYear: 'SE', toYear: 'SE', promotesYear: false },
@@ -360,6 +361,7 @@ router.post('/publish', async (req, res) => {
 
 
       await client.query('COMMIT');
+      ttlCache.invalidate('student:');
       res.json({ message: `Semester ${semester} results published for ${division} (${pubRes.rows.length} marks published). Students can now view their official results.` });
     } catch (err) {
       await client.query('ROLLBACK');
@@ -564,6 +566,7 @@ router.post('/manual-override', async (req, res) => {
       [cie, subject.has_practical ? practical : null, endSem,
        computed.total, computed.grade, computed.gradePoints, computed.isBacklog, markId]
     );
+    ttlCache.invalidate('student:');
 
     res.json({ message: 'Manual override applied successfully.', computed });
   } catch (err) {
@@ -1158,6 +1161,7 @@ router.post('/term-rollover/execute', async (req, res) => {
     }
 
     await client.query('COMMIT');
+    ttlCache.invalidate('student:');
 
     const promotionNote = rule.promotesYear
       ? ` Class year promoted automatically from ${rule.fromYear} to ${rule.toYear} (${targetDivList.join(', ')}).`
@@ -1302,6 +1306,7 @@ router.post('/term-rollover/rollback', async (req, res) => {
     }
 
     await client.query('COMMIT');
+    ttlCache.invalidate('student:');
 
     res.json({
       success: true,
@@ -1343,6 +1348,7 @@ router.post('/term-rollover/switch-active-semester', async (req, res) => {
        RETURNING id`,
       [targetSem, divAliases]
     );
+    ttlCache.invalidate('student:');
 
 
     res.json({

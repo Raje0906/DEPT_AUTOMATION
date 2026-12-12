@@ -1,5 +1,5 @@
 const express = require('express');
-const bcrypt = require('bcryptjs');
+const bcrypt = require('../services/passwordHash');
 const crypto = require('crypto');
 const pool = require('../db/pool');
 const multer = require('multer');
@@ -117,7 +117,7 @@ router.post('/', verifyToken, requireRole('hod'), async (req, res) => {
     const rawPassword = password && String(password).trim().length >= 8
       ? String(password).trim()
       : crypto.randomBytes(12).toString('base64url');
-    const passwordHash = bcrypt.hashSync(rawPassword, 10);
+    const passwordHash = await bcrypt.hash(rawPassword, 10);
 
     const userRes = await client.query(
       `INSERT INTO users (name, role, email, password_hash, department)
@@ -210,7 +210,7 @@ router.put('/:id', verifyToken, requireRole('hod'), async (req, res) => {
     await client.query('BEGIN');
 
     if (password && password.trim().length >= 8) {
-      const pwHash = bcrypt.hashSync(password.trim(), 10);
+      const pwHash = await bcrypt.hash(password.trim(), 10);
       await client.query(
         `UPDATE users SET name = $1, email = $2, department = $3, password_hash = $4 WHERE id = $5`,
         [cleanName, cleanEmail, cleanDept, pwHash, current.user_id]

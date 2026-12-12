@@ -1517,6 +1517,17 @@ async function runMigrations() {
       );
 
       CREATE INDEX IF NOT EXISTS idx_exam_invig_plan ON exam_invigilation_duties(plan_id, room_no);
+
+      -- High-concurrency scaling & login expression indexes + disk PDF path column
+      ALTER TABLE lab_task_submissions ADD COLUMN IF NOT EXISTS file_storage_path VARCHAR(500);
+      CREATE INDEX IF NOT EXISTS idx_users_email_lower ON users (LOWER(TRIM(email)));
+      CREATE INDEX IF NOT EXISTS idx_students_enrollment_lower ON students (LOWER(TRIM(enrollment_no)));
+      CREATE INDEX IF NOT EXISTS idx_students_roll_lower ON students (LOWER(TRIM(roll_no)));
+      CREATE INDEX IF NOT EXISTS idx_students_div_sem ON students (LOWER(TRIM(division)), current_semester);
+      CREATE INDEX IF NOT EXISTS idx_faculty_empid_lower ON faculty (LOWER(TRIM(employee_id)));
+      CREATE INDEX IF NOT EXISTS idx_att_records_student_sess ON attendance_records (student_id, session_id);
+      CREATE INDEX IF NOT EXISTS idx_att_sessions_div_ay_date ON attendance_sessions (LOWER(TRIM(division)), academic_year, session_date);
+      CREATE INDEX IF NOT EXISTS idx_att_monthly_lookup ON student_monthly_attendance (student_id, academic_year, session_type, semester);
     `);
 
     await client.query('COMMIT');

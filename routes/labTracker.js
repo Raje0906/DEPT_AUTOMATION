@@ -426,25 +426,22 @@ router.get('/student/overview', requireRole('student'), async (req, res) => {
   }
 });
 
-// POST /api/lab-tracker/student/tasks/:taskId/submit (PDF <= 10MB + Handwritten check)
+// POST /api/lab-tracker/student/tasks/:taskId/submit (PDF <= 10MB or Drive Link in drive_link mode)
 router.post('/student/tasks/:taskId/submit', requireRole('student'), validateIntParam('taskId'), handlePdfUploadMiddleware, async (req, res) => {
   try {
-    if (!req.file) {
-      return res.status(400).json({ error: 'Please select a handwritten PDF file (.pdf, max 10 MB).' });
-    }
     const submissionUrl = String(req.body?.submission_url || '').trim().slice(0, 500);
     const studentNote = String(req.body?.student_note || '').trim().slice(0, 1000);
     const saved = await submitStudentLabPdf({
       userId: req.user.id,
       taskId: req.params.taskId,
-      file: req.file,
+      file: req.file || null,
       submissionUrl,
       studentNote,
     });
     res.json({ success: true, submission: saved });
   } catch (err) {
     console.error('[LabTracker] Student upload error:', err.message);
-    res.status(err.status || 500).json({ error: err.message || 'Failed to upload PDF submission' });
+    res.status(err.status || 500).json({ error: err.message || 'Failed to upload submission' });
   }
 });
 
@@ -455,6 +452,9 @@ router.get('/submissions/:submissionId/file', validateIntParam('submissionId'), 
       submissionId: req.params.submissionId,
       user: req.user,
     });
+    if (fileObj.redirectUrl) {
+      return res.json({ redirectUrl: fileObj.redirectUrl });
+    }
     const safeName = String(fileObj.fileName || 'submission.pdf').replace(/["\\\r\n]/g, '_');
     res.setHeader('Content-Type', fileObj.fileMime || 'application/pdf');
     res.setHeader('Content-Disposition', `inline; filename="${safeName}"`);

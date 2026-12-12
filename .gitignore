@@ -21,6 +21,7 @@ yarn-error.log*
 
 # Application Runtime Session Data
 data/whatsapp_session/
+uploads/
 
 # Temporary / Scratch Work
 scratch/

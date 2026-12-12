@@ -585,10 +585,10 @@ export default function LabTracker() {
                 </span>
               </div>
 
-              {reviewCtx.taskStatus.file_name && (
+              {reviewCtx.taskStatus.file_name && reviewCtx.taskStatus.file_size > 0 && (
                 <div className="flex items-center justify-between gap-2 pt-1">
                   <span className="font-mono text-draft truncate">
-                    {reviewCtx.taskStatus.file_name} ({reviewCtx.taskStatus.file_size ? `${(reviewCtx.taskStatus.file_size / (1024 * 1024)).toFixed(2)} MB` : 'PDF'})
+                    {reviewCtx.taskStatus.file_name} ({(reviewCtx.taskStatus.file_size / (1024 * 1024)).toFixed(2)} MB)
                   </span>
                   <button
                     onClick={() => openSubmissionPdf(reviewCtx.taskStatus.submission_id)}

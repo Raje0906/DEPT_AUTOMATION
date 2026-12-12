@@ -4,7 +4,15 @@
  */
 const store = new Map();
 const inflight = new Map();
-const MAX_ENTRIES = 500;
+const MAX_ENTRIES = parseInt(process.env.TTL_CACHE_MAX || '5000', 10);
+
+function sweepExpired(now = Date.now()) {
+  for (const [k, entry] of store.entries()) {
+    if (!entry || entry.expiresAt <= now) {
+      store.delete(k);
+    }
+  }
+}
 
 async function getOrSet(key, ttlMs, loader) {
   const now = Date.now();
@@ -20,11 +28,15 @@ async function getOrSet(key, ttlMs, loader) {
   const promise = Promise.resolve()
     .then(() => loader())
     .then((value) => {
+      const writeNow = Date.now();
+      if (store.size >= MAX_ENTRIES) {
+        sweepExpired(writeNow);
+      }
       if (store.size >= MAX_ENTRIES) {
         const oldestKey = store.keys().next().value;
         if (oldestKey !== undefined) store.delete(oldestKey);
       }
-      store.set(key, { value, expiresAt: Date.now() + ttlMs });
+      store.set(key, { value, expiresAt: writeNow + ttlMs });
       return value;
     })
     .finally(() => {
