@@ -3,16 +3,11 @@ const { timesOverlap, getIsoDayOfWeek, toIsoDateString } = require('./bookingSer
 /**
  * Checks whether a user has Exam Plan Coordinator privileges.
  * Strictly grants creation, invigilator selection, publishing, and deletion
- * to HOD and Chanchal Vakte Ma'am (Ms. C. Y. Vakte, EMP: CYV).
+ * to HOD and the single faculty appointed as EXAM_COORDINATOR by HOD.
  */
 function isExamCoordinator(user) {
   if (!user) return false;
-  if (user.role === 'hod' || user.is_exam_coordinator === true) return true;
-  const isMatchId = Number(user.id) === 280 || Number(user.faculty_id) === 40;
-  const isMatchEmail = typeof user.email === 'string' && user.email.toLowerCase().trim() === 'cyv@meswadiacoe.edu';
-  const isMatchEmp = typeof user.employee_id === 'string' && user.employee_id.toUpperCase().trim() === 'CYV';
-  const isMatchName = typeof user.name === 'string' && (user.name.includes('Vakte') || user.name.includes('Chanchal'));
-  return isMatchId || isMatchEmail || isMatchEmp || isMatchName;
+  return user.role === 'hod' || user.is_exam_coordinator === true;
 }
 
 /**

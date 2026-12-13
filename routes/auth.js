@@ -192,9 +192,10 @@ router.post('/login', loginLimiter, async (req, res) => {
       }
     } else if (user.role === 'faculty' || user.role === 'hod') {
       const f = await pool.query(
-        `SELECT f.id AS faculty_id, f.employee_id, f.designation, f.is_seminar_coordinator, f.is_project_coordinator, f.is_club_coordinator,
+        `SELECT f.id AS faculty_id, f.employee_id, f.designation, f.is_seminar_coordinator, f.is_project_coordinator, f.is_club_coordinator, f.is_exam_coordinator,
                 (SELECT COUNT(*) > 0 FROM coordinator_assignments ca WHERE ca.faculty_id = f.id AND ca.role_type = 'BE_PROJECT_COORDINATOR' AND ca.is_active = TRUE) as is_be_proj_coord,
                 (SELECT COUNT(*) > 0 FROM coordinator_assignments ca WHERE ca.faculty_id = f.id AND ca.role_type = 'CLUB_HEAD_COORDINATOR' AND ca.is_active = TRUE) as is_club_coord,
+                (SELECT COUNT(*) > 0 FROM coordinator_assignments ca WHERE ca.faculty_id = f.id AND ca.role_type = 'EXAM_COORDINATOR' AND ca.is_active = TRUE) as is_exam_coord,
                 (SELECT COUNT(*) FROM clubs c WHERE c.faculty_coordinator_id = f.id) as assigned_clubs_count,
                 (SELECT json_agg(json_build_object('id', c.id, 'name', c.name, 'code', c.code, 'category', c.category)) FROM clubs c WHERE c.faculty_coordinator_id = f.id) as assigned_clubs
          FROM faculty f WHERE f.user_id = $1`,
@@ -206,6 +207,9 @@ router.post('/login', loginLimiter, async (req, res) => {
       }
       if (roleData.is_club_coord) {
         roleData.is_club_coordinator = true;
+      }
+      if (roleData.is_exam_coord) {
+        roleData.is_exam_coordinator = true;
       }
       roleData.assigned_clubs_count = parseInt(roleData.assigned_clubs_count, 10) || 0;
       roleData.assigned_clubs = roleData.assigned_clubs || [];
@@ -361,9 +365,10 @@ router.get('/me', verifyToken, async (req, res) => {
     let extra = {};
     if (user.role === 'faculty' || user.role === 'hod') {
       const f = await pool.query(
-        `SELECT f.id AS faculty_id, f.employee_id, f.designation, f.is_seminar_coordinator, f.is_project_coordinator, f.is_club_coordinator,
+        `SELECT f.id AS faculty_id, f.employee_id, f.designation, f.is_seminar_coordinator, f.is_project_coordinator, f.is_club_coordinator, f.is_exam_coordinator,
                 (SELECT COUNT(*) > 0 FROM coordinator_assignments ca WHERE ca.faculty_id = f.id AND ca.role_type = 'BE_PROJECT_COORDINATOR' AND ca.is_active = TRUE) as is_be_proj_coord,
                 (SELECT COUNT(*) > 0 FROM coordinator_assignments ca WHERE ca.faculty_id = f.id AND ca.role_type = 'CLUB_HEAD_COORDINATOR' AND ca.is_active = TRUE) as is_club_coord,
+                (SELECT COUNT(*) > 0 FROM coordinator_assignments ca WHERE ca.faculty_id = f.id AND ca.role_type = 'EXAM_COORDINATOR' AND ca.is_active = TRUE) as is_exam_coord,
                 (SELECT COUNT(*) FROM clubs c WHERE c.faculty_coordinator_id = f.id) as assigned_clubs_count,
                 (SELECT json_agg(json_build_object('id', c.id, 'name', c.name, 'code', c.code, 'category', c.category)) FROM clubs c WHERE c.faculty_coordinator_id = f.id) as assigned_clubs
          FROM faculty f WHERE f.user_id = $1`,
@@ -375,6 +380,9 @@ router.get('/me', verifyToken, async (req, res) => {
       }
       if (extra.is_club_coord) {
         extra.is_club_coordinator = true;
+      }
+      if (extra.is_exam_coord) {
+        extra.is_exam_coordinator = true;
       }
       extra.assigned_clubs_count = parseInt(extra.assigned_clubs_count, 10) || 0;
       extra.assigned_clubs = extra.assigned_clubs || [];
