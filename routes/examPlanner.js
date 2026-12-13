@@ -244,11 +244,12 @@ router.get('/meta', requireExamCoordinator, async (req, res) => {
 });
 
 // ─── GET /api/exam-planner/subjects ──────────────────────────────────────────
-// Retrieves subjects from DB filtered strictly by semester of the selected year
+// Retrieves subjects from DB filtered strictly by semester of the selected year and exam type (written vs practical)
 router.get('/subjects', requireExamCoordinator, async (req, res) => {
   try {
     const rawYear = req.query.year_group ? String(req.query.year_group).trim().toUpperCase() : '';
     const rawSem = req.query.semester !== undefined && req.query.semester !== '' ? Number(req.query.semester) : null;
+    const rawExamType = req.query.exam_type ? String(req.query.exam_type).trim().toUpperCase() : '';
 
     if (rawYear && !YEAR_SEMESTERS[rawYear]) {
       return res.status(400).json({ error: 'Invalid year_group. Expected SE, TE, or BE.' });
@@ -278,17 +279,26 @@ router.get('/subjects', requireExamCoordinator, async (req, res) => {
     }
 
     const params = [];
-    let sql = `SELECT id, code, name, semester, subject_type FROM subjects`;
+    const where = [];
     if (targetSem !== null) {
       params.push(targetSem);
-      sql += ` WHERE semester = $1`;
+      where.push(`semester = $${params.length}`);
     }
-    sql += ` ORDER BY code ASC, name ASC`;
+    if (['UT', 'UT1', 'UT2', 'MOCK', 'INSEM', 'ENDSEM'].includes(rawExamType)) {
+      where.push(`subject_type IN ('theory', 'theory_practical')`);
+    } else if (rawExamType === 'PRACTICAL') {
+      where.push(`subject_type IN ('practical', 'theory_practical')`);
+    }
 
-    const subRes = await pool.query(sql, params);
+    const whereClause = where.length > 0 ? `WHERE ${where.join(' AND ')}` : '';
+    const subRes = await pool.query(
+      `SELECT id, code, name, semester, subject_type FROM subjects ${whereClause} ORDER BY code ASC, name ASC`,
+      params
+    );
     res.json({
       year_group: rawYear || null,
       semester: targetSem,
+      exam_type: rawExamType || null,
       subjects: subRes.rows,
     });
   } catch (err) {

@@ -27,6 +27,19 @@ function getExamTypeLabel(code) {
   return EXAM_TYPE_LABELS[code] || code;
 }
 
+const WRITTEN_EXAM_TYPES = new Set(['UT', 'UT1', 'UT2', 'MOCK', 'INSEM', 'ENDSEM']);
+
+function matchesScheduleExamType(subjectType, examType) {
+  const st = String(subjectType || 'theory').toLowerCase();
+  if (WRITTEN_EXAM_TYPES.has(examType)) {
+    return st === 'theory' || st === 'theory_practical';
+  }
+  if (examType === 'PRACTICAL') {
+    return st === 'practical' || st === 'theory_practical';
+  }
+  return true;
+}
+
 const COHORT_COLORS = [
   'bg-blue-50 border-blue-200 text-blue-900',
   'bg-emerald-50 border-emerald-200 text-emerald-900',
@@ -294,7 +307,7 @@ export default function ExamSeatingPlanner() {
     };
   }, [canManageExamPlan, showBuilder, form.exam_date, form.start_time, form.end_time]);
 
-  // Retrieve subjects directly from DB filtered strictly by the selected year & semester
+  // Retrieve subjects directly from DB filtered strictly by selected year, semester, and written/practical type
   useEffect(() => {
     if (!canManageExamPlan || !schedForm.year_group || !schedForm.semester) return;
     let active = true;
@@ -305,6 +318,7 @@ export default function ExamSeatingPlanner() {
         params: {
           year_group: schedForm.year_group,
           semester: schedForm.semester,
+          exam_type: schedForm.exam_type,
         },
       })
       .then((res) => {
@@ -314,7 +328,11 @@ export default function ExamSeatingPlanner() {
       .catch(() => {
         if (!active) return;
         setScheduleSubjects(
-          (meta.subjects || []).filter((sub) => Number(sub.semester) === Number(schedForm.semester))
+          (meta.subjects || []).filter(
+            (sub) =>
+              Number(sub.semester) === Number(schedForm.semester) &&
+              matchesScheduleExamType(sub.subject_type, schedForm.exam_type)
+          )
         );
       })
       .finally(() => {
@@ -323,7 +341,7 @@ export default function ExamSeatingPlanner() {
     return () => {
       active = false;
     };
-  }, [canManageExamPlan, showScheduleBuilder, schedForm.year_group, schedForm.semester, meta.subjects]);
+  }, [canManageExamPlan, showScheduleBuilder, schedForm.year_group, schedForm.semester, schedForm.exam_type, meta.subjects]);
 
   const handleYearChange = (nextYear) => {
     setSelectedYear(nextYear);
@@ -637,8 +655,12 @@ export default function ExamSeatingPlanner() {
   }, [schedules, scheduleYearFilter, isStaff]);
 
   const visibleScheduleSubjects = useMemo(() => {
-    return (scheduleSubjects || []).filter((sub) => Number(sub.semester) === Number(schedForm.semester));
-  }, [scheduleSubjects, schedForm.semester]);
+    return (scheduleSubjects || []).filter(
+      (sub) =>
+        Number(sub.semester) === Number(schedForm.semester) &&
+        matchesScheduleExamType(sub.subject_type, schedForm.exam_type)
+    );
+  }, [scheduleSubjects, schedForm.semester, schedForm.exam_type]);
 
   const handleAddScheduleRow = () => {
     setSchedForm((prev) => ({
@@ -860,6 +882,9 @@ export default function ExamSeatingPlanner() {
                     ...f,
                     exam_type: nextType,
                     title: getExamTypeLabel(nextType),
+                    entries: f.entries.map((row) =>
+                      row.custom_subject ? row : { ...row, subject_name: '', subject_code: '' }
+                    ),
                   }));
                 }}
                 className={CTRL_CLS}
@@ -905,7 +930,13 @@ export default function ExamSeatingPlanner() {
           <div className="space-y-2">
             <div className="flex items-center justify-between">
               <label className="block text-[11px] font-bold uppercase text-slate-500">
-                Exam Papers &amp; Dates — Showing {schedForm.year_group} Sem {schedForm.semester} Subjects ({visibleScheduleSubjects.length})
+                Exam Papers &amp; Dates — Showing {schedForm.year_group} Sem {schedForm.semester}{' '}
+                {WRITTEN_EXAM_TYPES.has(schedForm.exam_type)
+                  ? 'Written'
+                  : schedForm.exam_type === 'PRACTICAL'
+                    ? 'Practical / Lab'
+                    : ''}{' '}
+                Subjects ({visibleScheduleSubjects.length})
               </label>
               <button
                 type="button"
