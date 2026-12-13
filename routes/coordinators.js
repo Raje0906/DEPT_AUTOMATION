@@ -31,9 +31,10 @@ async function ensureCoordinatorSchema() {
       ALTER TABLE coordinator_assignments ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
       ALTER TABLE coordinator_assignments ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
       ALTER TABLE faculty ADD COLUMN IF NOT EXISTS is_club_coordinator BOOLEAN DEFAULT FALSE;
+      ALTER TABLE faculty ADD COLUMN IF NOT EXISTS is_exam_coordinator BOOLEAN DEFAULT FALSE;
       ALTER TABLE coordinator_assignments DROP CONSTRAINT IF EXISTS coordinator_assignments_role_type_check;
       ALTER TABLE coordinator_assignments ADD CONSTRAINT coordinator_assignments_role_type_check
-        CHECK (role_type IN ('BE_PROJECT_COORDINATOR', 'TE_SEMINAR_COORDINATOR', 'CLUB_HEAD_COORDINATOR'));
+        CHECK (role_type IN ('BE_PROJECT_COORDINATOR', 'TE_SEMINAR_COORDINATOR', 'CLUB_HEAD_COORDINATOR', 'EXAM_COORDINATOR'));
       CREATE INDEX IF NOT EXISTS idx_coord_assign ON coordinator_assignments (role_type, academic_year, is_active);
     `);
   } catch (err) {
@@ -52,7 +53,7 @@ router.get('/', verifyToken, requireRole('hod', 'faculty'), async (req, res) => 
     // 1. Get faculty list
     const facultyRes = await pool.query(`
       SELECT f.id, f.user_id, f.employee_id, f.designation, f.department,
-             f.is_seminar_coordinator, f.is_project_coordinator, f.is_club_coordinator,
+             f.is_seminar_coordinator, f.is_project_coordinator, f.is_club_coordinator, f.is_exam_coordinator,
              u.name, u.email
       FROM faculty f
       JOIN users u ON u.id = f.user_id
@@ -75,6 +76,7 @@ router.get('/', verifyToken, requireRole('hod', 'faculty'), async (req, res) => 
     let beCoordinator = assignRes.rows.find(r => r.role_type === 'BE_PROJECT_COORDINATOR') || null;
     let teCoordinator = assignRes.rows.find(r => r.role_type === 'TE_SEMINAR_COORDINATOR') || null;
     let clubCoordinator = assignRes.rows.find(r => r.role_type === 'CLUB_HEAD_COORDINATOR') || null;
+    let examCoordinator = assignRes.rows.find(r => r.role_type === 'EXAM_COORDINATOR') || null;
 
     // Fallback: If no assignment record yet, check faculty flags
     if (!teCoordinator) {
@@ -125,6 +127,22 @@ router.get('/', verifyToken, requireRole('hod', 'faculty'), async (req, res) => 
       }
     }
 
+    if (!examCoordinator) {
+      const flagCoord = facultyRes.rows.find(f => f.is_exam_coordinator);
+      if (flagCoord) {
+        examCoordinator = {
+          faculty_id: flagCoord.id,
+          faculty_name: flagCoord.name,
+          faculty_email: flagCoord.email,
+          designation: flagCoord.designation,
+          department: flagCoord.department,
+          role_type: 'EXAM_COORDINATOR',
+          academic_year: academicYear,
+          is_active: true,
+        };
+      }
+    }
+
     // 3. Get tenure history
     const historyRes = await pool.query(`
       SELECT ca.*, u.name as faculty_name, u.email as faculty_email,
@@ -143,6 +161,7 @@ router.get('/', verifyToken, requireRole('hod', 'faculty'), async (req, res) => 
       beCoordinator,
       teCoordinator,
       clubCoordinator,
+      examCoordinator,
       facultyList: facultyRes.rows,
       history: historyRes.rows,
     });
@@ -165,8 +184,8 @@ router.post('/assign', verifyToken, requireRole('hod'), async (req, res) => {
       return res.status(400).json({ error: 'facultyId and roleType are required' });
     }
 
-    if (!['BE_PROJECT_COORDINATOR', 'TE_SEMINAR_COORDINATOR', 'CLUB_HEAD_COORDINATOR'].includes(roleType)) {
-      return res.status(400).json({ error: 'Invalid roleType. Must be BE_PROJECT_COORDINATOR, TE_SEMINAR_COORDINATOR, or CLUB_HEAD_COORDINATOR' });
+    if (!['BE_PROJECT_COORDINATOR', 'TE_SEMINAR_COORDINATOR', 'CLUB_HEAD_COORDINATOR', 'EXAM_COORDINATOR'].includes(roleType)) {
+      return res.status(400).json({ error: 'Invalid roleType. Must be BE_PROJECT_COORDINATOR, TE_SEMINAR_COORDINATOR, CLUB_HEAD_COORDINATOR, or EXAM_COORDINATOR' });
     }
 
     await client.query('BEGIN');
@@ -206,6 +225,9 @@ router.post('/assign', verifyToken, requireRole('hod'), async (req, res) => {
     } else if (roleType === 'CLUB_HEAD_COORDINATOR') {
       await client.query('UPDATE faculty SET is_club_coordinator = FALSE');
       await client.query('UPDATE faculty SET is_club_coordinator = TRUE WHERE id = $1', [facultyId]);
+    } else if (roleType === 'EXAM_COORDINATOR') {
+      await client.query('UPDATE faculty SET is_exam_coordinator = FALSE');
+      await client.query('UPDATE faculty SET is_exam_coordinator = TRUE WHERE id = $1', [facultyId]);
     }
 
     await client.query('COMMIT');
@@ -214,6 +236,7 @@ router.post('/assign', verifyToken, requireRole('hod'), async (req, res) => {
       BE_PROJECT_COORDINATOR: 'BE Project Coordinator',
       TE_SEMINAR_COORDINATOR: 'TE Seminar Coordinator',
       CLUB_HEAD_COORDINATOR: 'Club Head Coordinator',
+      EXAM_COORDINATOR: 'Examination Coordinator',
     };
     const roleLabel = roleLabels[roleType] || roleType;
 
@@ -278,6 +301,13 @@ router.post('/remove', verifyToken, requireRole('hod'), async (req, res) => {
         await client.query('UPDATE faculty SET is_club_coordinator = FALSE WHERE id = $1', [facultyId]);
       } else if (target?.faculty_id) {
         await client.query('UPDATE faculty SET is_club_coordinator = FALSE WHERE id = $1', [target.faculty_id]);
+      }
+    }
+    if (roleType === 'EXAM_COORDINATOR' || target?.role_type === 'EXAM_COORDINATOR') {
+      if (facultyId) {
+        await client.query('UPDATE faculty SET is_exam_coordinator = FALSE WHERE id = $1', [facultyId]);
+      } else if (target?.faculty_id) {
+        await client.query('UPDATE faculty SET is_exam_coordinator = FALSE WHERE id = $1', [target.faculty_id]);
       }
     }
 
