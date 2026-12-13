@@ -119,8 +119,9 @@ test('examPlannerService: assigns balanced invigilators with zero timetable clas
   assert.equal(res.duties[0].faculty_id, 3);
 });
 
-test('examPlannerService: isExamCoordinator restricts access to Chanchal Vakte and HOD', () => {
-  assert.equal(isExamCoordinator({ id: 280, role: 'faculty', email: 'cyv@meswadiacoe.edu', employee_id: 'CYV' }), true);
+test('examPlannerService: isExamCoordinator restricts access to HOD-appointed Examination Coordinator and HOD', () => {
+  assert.equal(isExamCoordinator({ id: 280, role: 'faculty', is_exam_coordinator: true }), true);
+  assert.equal(isExamCoordinator({ id: 280, role: 'faculty', email: 'cyv@meswadiacoe.edu', employee_id: 'CYV', is_exam_coordinator: false }), false);
   assert.equal(isExamCoordinator({ id: 1, role: 'hod', email: 'nfs@meswadiacoe.edu' }), true);
   assert.equal(isExamCoordinator({ id: 99, faculty_id: 2, role: 'faculty', email: 'skw@meswadiacoe.edu', employee_id: 'SKW', name: 'Dr. S. K. Wagh' }), false);
   assert.equal(isExamCoordinator({ id: 500, role: 'student' }), false);

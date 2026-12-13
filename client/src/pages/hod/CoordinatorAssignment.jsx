@@ -10,13 +10,14 @@ export default function CoordinatorAssignment() {
     beCoordinator: null,
     teCoordinator: null,
     clubCoordinator: null,
+    examCoordinator: null,
     facultyList: [],
     history: [],
   });
   const [searchTerm, setSearchTerm] = useState('');
 
   // Modal State
-  const [assignModal, setAssignModal] = useState(null); // 'BE_PROJECT_COORDINATOR' | 'TE_SEMINAR_COORDINATOR' | 'CLUB_HEAD_COORDINATOR' | null
+  const [assignModal, setAssignModal] = useState(null); // 'BE_PROJECT_COORDINATOR' | 'TE_SEMINAR_COORDINATOR' | 'CLUB_HEAD_COORDINATOR' | 'EXAM_COORDINATOR' | null
   const [selectedFacultyId, setSelectedFacultyId] = useState('');
   const [assignNotes, setAssignNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -49,6 +50,8 @@ export default function CoordinatorAssignment() {
         ? data.beCoordinator
         : roleType === 'TE_SEMINAR_COORDINATOR'
         ? data.teCoordinator
+        : roleType === 'EXAM_COORDINATOR'
+        ? data.examCoordinator
         : data.clubCoordinator;
     if (currentAppointee) {
       setSelectedFacultyId(String(currentAppointee.faculty_id));
@@ -87,6 +90,8 @@ export default function CoordinatorAssignment() {
         ? 'BE Project Coordinator'
         : roleType === 'TE_SEMINAR_COORDINATOR'
         ? 'TE Seminar Coordinator'
+        : roleType === 'EXAM_COORDINATOR'
+        ? 'Examination Coordinator'
         : 'Club Head Coordinator';
     if (!window.confirm(`Are you sure you want to revoke the ${roleTitle} assignment for ${facultyName}?`)) return;
 
@@ -127,7 +132,7 @@ export default function CoordinatorAssignment() {
           </div>
           <h1 className="font-serif text-3xl font-bold text-ink">Academic Coordinator Governance</h1>
           <p className="text-base text-draft mt-1 font-medium">
-            Designate BE Project, TE Seminar, and Club Head coordinators per academic year with role scoping and audit tracking
+            Designate BE Project, TE Seminar, Club Head, and Examination coordinators per academic year with role scoping and audit tracking
           </p>
         </div>
 
@@ -146,7 +151,7 @@ export default function CoordinatorAssignment() {
       </div>
 
       {/* KPI Stats Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 mb-8">
         <div className="panel p-5">
           <p className="text-xs uppercase tracking-wider text-draft font-semibold">BE Project Coordinator</p>
           <p className="font-serif text-lg font-bold text-navy mt-1 truncate">
@@ -178,6 +183,16 @@ export default function CoordinatorAssignment() {
         </div>
 
         <div className="panel p-5">
+          <p className="text-xs uppercase tracking-wider text-draft font-semibold">Examination Coordinator</p>
+          <p className="font-serif text-lg font-bold text-navy mt-1 truncate">
+            {data.examCoordinator ? data.examCoordinator.faculty_name : 'Unassigned'}
+          </p>
+          <p className="text-xs text-draft mt-1">
+            {data.examCoordinator ? 'Active for AY ' + academicYear : 'Pending appointment'}
+          </p>
+        </div>
+
+        <div className="panel p-5">
           <p className="text-xs uppercase tracking-wider text-draft font-semibold">Department Faculty</p>
           <p className="font-serif text-3xl font-bold text-ink mt-1">{data.facultyList?.length || 0}</p>
           <p className="text-xs text-draft mt-1">Eligible academic staff</p>
@@ -185,7 +200,7 @@ export default function CoordinatorAssignment() {
       </div>
 
       {/* Role Appointment Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 mb-10">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-10">
         {/* BE Project Coordinator Card */}
         <div className="panel p-6 border-t-4 border-t-navy flex flex-col justify-between">
           <div>
@@ -388,6 +403,79 @@ export default function CoordinatorAssignment() {
             </button>
           </div>
         </div>
+
+        {/* Examination Coordinator Card */}
+        <div className="panel p-6 border-t-4 border-t-navy flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between pb-4 border-b border-rule mb-4">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-lg bg-navy/10 text-navy font-bold flex items-center justify-center text-xs font-mono tracking-wider">
+                  EXAM
+                </div>
+                <div>
+                  <h2 className="font-serif text-xl font-bold text-ink">Examination Coordinator</h2>
+                  <p className="text-xs text-draft">Exam Scheduling, Seating Allocation &amp; Invigilation Duties</p>
+                </div>
+              </div>
+              <span className={`badge ${data.examCoordinator ? 'status-approved' : 'status-draft'}`}>
+                {data.examCoordinator ? 'Assigned' : 'Vacant'}
+              </span>
+            </div>
+
+            {data.examCoordinator ? (
+              <div className="bg-paper p-4 rounded border border-rule/60 space-y-2 mb-4">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs text-draft font-semibold uppercase">Appointed Faculty:</span>
+                  <span className="text-sm font-bold text-ink">{data.examCoordinator.faculty_name}</span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-xs text-draft font-semibold uppercase">Designation:</span>
+                  <span className="text-xs text-ink">{data.examCoordinator.designation || 'Faculty'}</span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-xs text-draft font-semibold uppercase">Email:</span>
+                  <span className="text-xs font-mono text-draft">{data.examCoordinator.faculty_email}</span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-xs text-draft font-semibold uppercase">Academic Year:</span>
+                  <span className="badge bg-white border border-rule text-xs font-mono">{academicYear}</span>
+                </div>
+              </div>
+            ) : (
+              <div className="bg-amber-50/60 border border-amber-200/80 p-4 rounded text-center text-amber-800 text-sm mb-4">
+                No Examination Coordinator appointed for AY {academicYear}. Click below to designate the single faculty authorized to schedule exams.
+              </div>
+            )}
+          </div>
+
+          <div className="flex items-center justify-end gap-3 pt-4 border-t border-rule">
+            {data.examCoordinator && (
+              <>
+                <Link
+                  to="/hod/exam-planner"
+                  className="btn-secondary text-xs mr-auto"
+                >
+                  Exam Planner →
+                </Link>
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => handleRevoke('EXAM_COORDINATOR', data.examCoordinator.faculty_name)}
+                  className="btn-secondary text-xs text-fail border-fail/40 hover:bg-fail/10"
+                >
+                  Revoke Role
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              onClick={() => handleOpenAssignModal('EXAM_COORDINATOR')}
+              className="btn-primary text-xs flex items-center gap-1.5"
+            >
+              <span>+</span> {data.examCoordinator ? 'Reassign Coordinator' : 'Appoint Coordinator'}
+            </button>
+          </div>
+        </div>
       </div>
 
 
@@ -403,6 +491,8 @@ export default function CoordinatorAssignment() {
                       ? 'BE Project Coordinator'
                       : assignModal === 'TE_SEMINAR_COORDINATOR'
                       ? 'TE Seminar Coordinator'
+                      : assignModal === 'EXAM_COORDINATOR'
+                      ? 'Examination Coordinator'
                       : 'Club Head Coordinator'
                   }
                 </h3>

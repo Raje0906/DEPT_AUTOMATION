@@ -12,13 +12,46 @@ const {
 const router = express.Router();
 router.use(verifyToken);
 
+async function attachExamCoordinatorFlag(req, res, next) {
+  try {
+    if (req.user?.role === 'faculty') {
+      const r = await pool.query(
+        `SELECT f.id AS faculty_id,
+                (
+                  COALESCE(f.is_exam_coordinator, FALSE)
+                  OR EXISTS (
+                    SELECT 1 FROM coordinator_assignments ca
+                    WHERE ca.faculty_id = f.id AND ca.role_type = 'EXAM_COORDINATOR' AND ca.is_active = TRUE
+                  )
+                ) AS is_exam_coordinator
+         FROM faculty f
+         WHERE f.user_id = $1
+         LIMIT 1`,
+        [req.user.id]
+      );
+      if (r.rows[0]) {
+        req.user.faculty_id = Number(r.rows[0].faculty_id);
+        req.user.is_exam_coordinator = Boolean(r.rows[0].is_exam_coordinator);
+      } else {
+        req.user.is_exam_coordinator = false;
+      }
+    }
+    return next();
+  } catch (err) {
+    console.error('[ExamPlanner] Coordinator flag check error:', err.message);
+    return next();
+  }
+}
+
+router.use(attachExamCoordinatorFlag);
+
 function requireExamCoordinator(req, res, next) {
   if (!req.user) {
     return res.status(401).json({ error: 'Authentication required' });
   }
   if (!isExamCoordinator(req.user)) {
     return res.status(403).json({
-      error: 'Access denied: Only Chanchal Vakte Ma\'am (Exam Coordinator) or HOD can create exam plans or assign invigilators.',
+      error: 'Access denied: Only the HOD-assigned Examination Coordinator or HOD can create exam plans or assign invigilators.',
     });
   }
   return next();

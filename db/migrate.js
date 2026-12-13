@@ -635,10 +635,25 @@ async function runMigrations() {
         updated_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );
       ALTER TABLE faculty ADD COLUMN IF NOT EXISTS is_club_coordinator BOOLEAN DEFAULT FALSE;
+      ALTER TABLE faculty ADD COLUMN IF NOT EXISTS is_exam_coordinator BOOLEAN DEFAULT FALSE;
       ALTER TABLE coordinator_assignments DROP CONSTRAINT IF EXISTS coordinator_assignments_role_type_check;
       ALTER TABLE coordinator_assignments ADD CONSTRAINT coordinator_assignments_role_type_check
-        CHECK (role_type IN ('BE_PROJECT_COORDINATOR', 'TE_SEMINAR_COORDINATOR', 'CLUB_HEAD_COORDINATOR'));
+        CHECK (role_type IN ('BE_PROJECT_COORDINATOR', 'TE_SEMINAR_COORDINATOR', 'CLUB_HEAD_COORDINATOR', 'EXAM_COORDINATOR'));
       CREATE INDEX IF NOT EXISTS idx_coord_assign ON coordinator_assignments (role_type, academic_year, is_active);
+
+      DO $$
+      DECLARE
+        v_fac_id INT;
+      BEGIN
+        IF NOT EXISTS (SELECT 1 FROM coordinator_assignments WHERE role_type = 'EXAM_COORDINATOR') THEN
+          SELECT id INTO v_fac_id FROM faculty WHERE UPPER(TRIM(employee_id)) = 'CYV' LIMIT 1;
+          IF v_fac_id IS NOT NULL THEN
+            INSERT INTO coordinator_assignments (faculty_id, role_type, academic_year, is_active, notes)
+            VALUES (v_fac_id, 'EXAM_COORDINATOR', '2026-27', TRUE, 'Initial Examination Coordinator');
+            UPDATE faculty SET is_exam_coordinator = TRUE WHERE id = v_fac_id;
+          END IF;
+        END IF;
+      END $$;
 
       ALTER TABLE seminar_marks ADD COLUMN IF NOT EXISTS attendance_marks NUMERIC(5,2);
       ALTER TABLE seminar_marks ADD COLUMN IF NOT EXISTS presentation_marks NUMERIC(5,2);
