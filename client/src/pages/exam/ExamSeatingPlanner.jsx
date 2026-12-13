@@ -89,7 +89,7 @@ export default function ExamSeatingPlanner() {
   const [meta, setMeta] = useState({ years: [], divisions: [], rooms: [], faculty: [], subjects: [], active_semesters: { SE: 3, TE: 5, BE: 7 } });
   const [plans, setPlans] = useState([]);
   const [schedules, setSchedules] = useState([]);
-  const [mainSection, setMainSection] = useState('plans'); // 'plans' | 'schedules'
+  const [mainSection, setMainSection] = useState(() => (isStaff ? 'plans' : 'schedules')); // 'plans' | 'schedules'
   const [scheduleYearFilter, setScheduleYearFilter] = useState('ALL');
   const [showScheduleBuilder, setShowScheduleBuilder] = useState(false);
   const [savingSchedule, setSavingSchedule] = useState(false);
@@ -1185,7 +1185,7 @@ export default function ExamSeatingPlanner() {
       <div className="p-6 lg:p-8 max-w-5xl mx-auto space-y-6">
         <div className="pb-5 border-b border-[var(--rule)] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div>
-            <h1 className="font-serif text-2xl sm:text-3xl font-bold text-[var(--navy)]">My Exam Seating &amp; Hall Allocation</h1>
+            <h1 className="font-serif text-2xl sm:text-3xl font-bold text-[var(--navy)]">Upcoming Examinations</h1>
             <p className="text-xs sm:text-sm text-slate-600 mt-1">
               View upcoming exam schedules and your published classroom and seat assignments.
             </p>
@@ -1195,21 +1195,21 @@ export default function ExamSeatingPlanner() {
         <div className="flex gap-2 border-b border-[var(--rule)] pb-2">
           <button
             type="button"
-            onClick={() => setMainSection('plans')}
-            className={`px-4 py-2 text-xs font-semibold rounded-lg ${
-              mainSection === 'plans' ? 'bg-[var(--navy)] text-white' : 'bg-white border border-[var(--rule)] text-slate-700'
-            }`}
-          >
-            My Exam Seating ({plans.length})
-          </button>
-          <button
-            type="button"
             onClick={() => setMainSection('schedules')}
             className={`px-4 py-2 text-xs font-semibold rounded-lg ${
               mainSection === 'schedules' ? 'bg-[var(--navy)] text-white' : 'bg-white border border-[var(--rule)] text-slate-700'
             }`}
           >
             Upcoming Exam Schedule ({schedules.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setMainSection('plans')}
+            className={`px-4 py-2 text-xs font-semibold rounded-lg ${
+              mainSection === 'plans' ? 'bg-[var(--navy)] text-white' : 'bg-white border border-[var(--rule)] text-slate-700'
+            }`}
+          >
+            My Exam Seating ({plans.length})
           </button>
         </div>
 

@@ -112,7 +112,7 @@ const roleNav = {
         { to: '/student/feedback',    label: 'TE Mid-Sem Feedback',   icon: Icons.results },
         { to: '/student/attendance',  label: 'My Attendance',         icon: Icons.approval },
         { to: '/student/lab-tracker', label: 'Lab & Term Work',       icon: Icons.results },
-        { to: '/student/exam-seating', label: 'Exam Seating',         icon: Icons.resultGen },
+        { to: '/student/exam-seating', label: 'Upcoming Examinations', icon: Icons.resultGen },
       ],
     },
     {
@@ -212,7 +212,7 @@ const PAGE_TITLES = {
   '/student/feedback': 'TE Mid-Sem Feedback Form',
   '/student/attendance': 'My Daily & Monthly Attendance',
   '/student/lab-tracker': 'Lab Work & Term-Work Tracker',
-  '/student/exam-seating': 'My Exam Seating & Hall Allocation',
+  '/student/exam-seating': 'Upcoming Examinations',
   '/faculty': 'Faculty Portal & Overview',
   '/faculty/attendance': 'Classroom Attendance (PWA)',
   '/faculty/lab-tracker': 'Lab Experiment & Term-Work Tracker',
