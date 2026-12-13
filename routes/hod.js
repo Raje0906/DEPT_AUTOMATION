@@ -2,7 +2,7 @@ const express = require('express');
 const pool = require('../db/pool');
 const { verifyToken, requireRole } = require('../middleware/auth');
 const { computeSGPA, computeCGPA, computeSubjectRollup } = require('../services/gradeCalculator');
-const { normalizeDivisionName } = require('../services/attendanceService');
+const { normalizeDivisionName, UNIVERSITY_PRN_ORDER_SQL } = require('../services/attendanceService');
 const ttlCache = require('../services/ttlCache');
 
 const ROLLOVER_TRANSITIONS = {
@@ -219,7 +219,7 @@ router.get('/marks/:subjectId', async (req, res) => {
          AND sem.subject_id = $1 AND sem.semester = $2 AND sem.academic_year = $3
        LEFT JOIN exam_types et ON et.id = sem.exam_type_id
        WHERE st.division = $4 AND st.current_semester = $2
-       ORDER BY CAST(NULLIF(regexp_replace(st.roll_no, '[^0-9]', '', 'g'), '') AS INTEGER), st.roll_no, et.display_order`,
+       ORDER BY NULLIF(regexp_replace(COALESCE(NULLIF(st.university_prn, ''), CASE WHEN st.enrollment_no ~ '^7[0-9A-Za-z]+$' THEN UPPER(TRIM(st.enrollment_no)) ELSE NULL END), '[^0-9]', '', 'g'), '')::bigint ASC NULLS LAST, COALESCE(NULLIF(st.university_prn, ''), UPPER(TRIM(st.enrollment_no))) ASC, st.roll_no ASC, et.display_order`,
       [subjectId, semester, academicYear, division]
     );
 
@@ -986,7 +986,7 @@ router.post('/term-rollover/preview', async (req, res) => {
        WHERE s.current_semester = $1
          AND s.division = ANY($2::text[])
          AND (s.class_year IS NULL OR UPPER(TRIM(s.class_year)) = $3)
-       ORDER BY s.division, s.roll_no`,
+       ORDER BY s.division, ${UNIVERSITY_PRN_ORDER_SQL}`,
       [fromSem, divList, rule.fromYear]
     );
 

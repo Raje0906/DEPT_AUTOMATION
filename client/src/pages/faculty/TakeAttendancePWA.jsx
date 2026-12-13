@@ -395,8 +395,7 @@ export default function TakeAttendancePWA() {
   const exportRegisterExcel = () => {
     if (!regStudents.length) return;
     const rows = regStudents.map(s => ({
-      'Roll No': s.roll_no,
-      'PRN / Enrollment': s.university_prn || s.enrollment_no,
+      'University PRN': s.university_prn || s.enrollment_no,
       'Student Name': s.name,
       'Batch': s.lab_batch,
       'Total Lectures': s.total,
@@ -464,7 +463,7 @@ export default function TakeAttendancePWA() {
               type="text"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Filter roll no or student name..."
+              placeholder="Filter University PRN or student name..."
               className="px-3 py-2 text-sm border border-rule bg-surface rounded-sm focus:outline-none focus:border-navy"
             />
           </div>
@@ -500,7 +499,7 @@ export default function TakeAttendancePWA() {
               >
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
-                    <span className="font-mono text-xs font-bold text-navy">{st.roll_no}</span>
+                    <span className="font-mono text-xs font-bold text-navy">{st.university_prn || st.enrollment_no}</span>
                     {st.lab_batch && st.lab_batch !== 'ALL' && (
                       <span className="text-2xs font-mono px-1.5 py-0.5 bg-paper text-draft rounded-sm">{st.lab_batch}</span>
                     )}
@@ -857,8 +856,7 @@ export default function TakeAttendancePWA() {
               <table className="w-full text-sm text-left">
                 <thead className="bg-paper text-xs uppercase text-draft border-b border-rule">
                   <tr>
-                    <th className="py-2.5 px-3">Roll No</th>
-                    <th className="py-2.5 px-3">PRN</th>
+                    <th className="py-2.5 px-3">University PRN</th>
                     <th className="py-2.5 px-3">Name</th>
                     <th className="py-2.5 px-3">Batch</th>
                     <th className="py-2.5 px-3 text-right">Attended / Total</th>
@@ -868,8 +866,7 @@ export default function TakeAttendancePWA() {
                 <tbody className="divide-y divide-rule">
                   {regStudents.map(st => (
                     <tr key={st.student_id}>
-                      <td className="py-2 px-3 font-mono text-xs">{st.roll_no}</td>
-                      <td className="py-2 px-3 font-mono text-xs text-draft">{st.university_prn || st.enrollment_no}</td>
+                      <td className="py-2 px-3 font-mono text-xs font-semibold text-navy">{st.university_prn || st.enrollment_no}</td>
                       <td className="py-2 px-3 font-medium text-ink">{st.name}</td>
                       <td className="py-2 px-3 text-xs text-draft">{st.lab_batch}</td>
                       <td className="py-2 px-3 text-right font-mono text-xs">{st.attendedEffective} / {st.total}</td>

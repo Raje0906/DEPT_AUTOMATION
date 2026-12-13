@@ -14,7 +14,9 @@ const DEFAULT_SETTINGS = {
   auto_sync_term_work: false,
 };
 
-const ROLL_NO_ORDER_SQL = "NULLIF(regexp_replace(s.roll_no, '[^0-9]', '', 'g'), '')::bigint ASC NULLS LAST, s.roll_no ASC";
+const UNIVERSITY_PRN_EXPR = "COALESCE(NULLIF(s.university_prn, ''), CASE WHEN s.enrollment_no ~ '^7[0-9A-Za-z]+$' THEN UPPER(TRIM(s.enrollment_no)) ELSE NULL END)";
+const ROLL_NO_ORDER_SQL = `NULLIF(regexp_replace(${UNIVERSITY_PRN_EXPR}, '[^0-9]', '', 'g'), '')::bigint ASC NULLS LAST, COALESCE(${UNIVERSITY_PRN_EXPR}, UPPER(TRIM(s.enrollment_no))) ASC, s.roll_no ASC`;
+const UNIVERSITY_PRN_ORDER_SQL = ROLL_NO_ORDER_SQL;
 
 const DIVISION_ALIASES = {
   'BE-I': 'BE Comp 1',
@@ -797,6 +799,7 @@ async function syncTermWorkAttendanceMarks({ academicYear = '2026-27', semester,
 module.exports = {
   DEFAULT_SETTINGS,
   ROLL_NO_ORDER_SQL,
+  UNIVERSITY_PRN_ORDER_SQL,
   normalizeDivisionName,
   getIsoDayOfWeek,
   getTodayDateString,

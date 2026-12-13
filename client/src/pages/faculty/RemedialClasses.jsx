@@ -436,9 +436,8 @@ export default function RemedialClasses() {
           <table className="w-full text-left text-xs border-collapse">
             <thead>
               <tr className="bg-gray-50 border-b border-gray-200 text-gray-500 uppercase font-semibold">
-                <th className="py-2.5 px-4">Roll No</th>
+                <th className="py-2.5 px-4">University PRN</th>
                 <th className="py-2.5 px-4">Student Name</th>
-                <th className="py-2.5 px-4">PRN</th>
                 <th className="py-2.5 px-4 text-center">Marks Obtained</th>
                 <th className="py-2.5 px-4 text-center">Percentage</th>
                 <th className="py-2.5 px-4">Status</th>
@@ -448,7 +447,7 @@ export default function RemedialClasses() {
             <tbody className="divide-y divide-gray-100">
               {filteredStudents.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-8 text-center text-gray-400">
+                  <td colSpan={6} className="py-8 text-center text-gray-400">
                     No students recorded under this category.
                   </td>
                 </tr>
@@ -461,13 +460,10 @@ export default function RemedialClasses() {
                       className={isSlow ? 'bg-red-50/25' : 'hover:bg-gray-50/50'}
                     >
                       <td className="py-2 px-4 font-mono font-bold text-gray-800">
-                        {s.roll_no}
+                        {s.university_prn || s.enrollment_no}
                       </td>
                       <td className="py-2 px-4 font-medium text-gray-900">
                         {s.name}
-                      </td>
-                      <td className="py-2 px-4 font-mono text-gray-500">
-                        {s.university_prn || s.enrollment_no}
                       </td>
                       <td className="py-2 px-4 text-center font-mono font-bold">
                         {s.isAbsent ? (
@@ -629,7 +625,7 @@ export default function RemedialClasses() {
                 <table className="w-full text-left text-xs border-collapse">
                   <thead>
                     <tr className="bg-gray-50 border-b border-gray-200 text-gray-500 uppercase font-semibold">
-                      <th className="py-2.5 px-3">Roll No</th>
+                      <th className="py-2.5 px-3">University PRN</th>
                       <th className="py-2.5 px-3">Student Name</th>
                       <th className="py-2.5 px-3 text-center">Initial Score</th>
                       <th className="py-2.5 px-3">Attendance</th>
@@ -646,7 +642,7 @@ export default function RemedialClasses() {
                       return (
                         <tr key={rec.id} className="hover:bg-gray-50/50">
                           <td className="py-2 px-3 font-mono font-bold text-gray-800">
-                            {rec.roll_no}
+                            {rec.university_prn || rec.enrollment_no}
                           </td>
                           <td className="py-2 px-3 font-medium text-gray-900">
                             {rec.student_name}

@@ -130,7 +130,7 @@ export default function StudentLabTracker() {
             </span>
           </div>
           <p className="text-sm text-draft mt-1">
-            {student.name} · Roll {student.roll_no} · {student.division} · Upload Handwritten PDFs (Max 10 MB) &amp; Track TW Marks
+            {student.name} · PRN {student.university_prn || student.enrollment_no} · {student.division} · Upload Handwritten PDFs (Max 10 MB) &amp; Track TW Marks
           </p>
         </div>
 

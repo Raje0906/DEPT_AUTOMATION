@@ -567,10 +567,10 @@ export default function Layout({ children }) {
               <p className="text-white text-xs font-semibold truncate leading-snug">{user?.name}</p>
               <div className="flex items-center gap-1.5 mt-0.5">
                 <span className="text-blue-300 text-[10px] font-medium">{roleLabels[user?.role]}</span>
-                {(user?.employee_id || user?.roll_no) && (
+                {(user?.employee_id || user?.university_prn || user?.enrollment_no) && (
                   <>
                     <span className="text-blue-400/50 text-[10px]">·</span>
-                    <span className="text-blue-300 text-[10px] font-mono">{user?.employee_id || user?.roll_no}</span>
+                    <span className="text-blue-300 text-[10px] font-mono">{user?.employee_id || user?.university_prn || user?.enrollment_no}</span>
                   </>
                 )}
               </div>

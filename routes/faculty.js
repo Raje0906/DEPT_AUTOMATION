@@ -12,6 +12,7 @@ const { spawn } = require('child_process');
 const { verifyToken, requireRole } = require('../middleware/auth');
 const { spreadsheetFileFilter, pdfFileFilter } = require('../middleware/validate');
 const { calculateGrade, computeSubjectRollup, computeMarks } = require('../services/gradeCalculator');
+const { UNIVERSITY_PRN_ORDER_SQL } = require('../services/attendanceService');
 
 const router = express.Router();
 const upload = multer({
@@ -611,7 +612,7 @@ router.get('/marks/:subjectId', async (req, res) => {
          AND tw.semester = $3 
          AND tw.academic_year = $4
        WHERE s.division = ANY($5) AND s.current_semester = $3
-       ORDER BY CAST(NULLIF(regexp_replace(s.roll_no, '[^0-9]', '', 'g'), '') AS INTEGER), s.roll_no`,
+       ORDER BY ${UNIVERSITY_PRN_ORDER_SQL}`,
       [subjectId, examTypeId, semester, academicYear, allowedDivs]
     );
 
@@ -985,7 +986,7 @@ router.get('/reports/class-performance', verifyToken, async (req, res) => {
        FROM students s
        JOIN users u ON u.id = s.user_id
        WHERE (s.division = $1 OR s.division = REPLACE($1, ' Comp ', ' ') OR REPLACE(s.division, ' Comp ', ' ') = $1)
-       ORDER BY CAST(NULLIF(regexp_replace(s.roll_no, '[^0-9]', '', 'g'), '') AS INTEGER), s.roll_no`,
+       ORDER BY ${UNIVERSITY_PRN_ORDER_SQL}`,
       [division]
     );
 
@@ -1178,10 +1179,12 @@ router.get('/reports/:subjectId', verifyToken, async (req, res) => {
     const subject = subRes.rows[0];
 
     const studentsRes = await pool.query(
-      `SELECT s.id AS student_id, s.roll_no, u.name
+      `SELECT s.id AS student_id, s.roll_no, s.enrollment_no,
+              COALESCE(NULLIF(s.university_prn, ''), CASE WHEN s.enrollment_no ~ '^7[0-9A-Za-z]+$' THEN UPPER(TRIM(s.enrollment_no)) ELSE NULL END) AS university_prn,
+              u.name
        FROM students s JOIN users u ON u.id = s.user_id
        WHERE (s.division = $1 OR s.division = REPLACE($1, ' Comp ', ' ') OR REPLACE(s.division, ' Comp ', ' ') = $1)
-       ORDER BY s.roll_no`,
+       ORDER BY ${UNIVERSITY_PRN_ORDER_SQL}`,
       [division]
     );
 
@@ -1264,7 +1267,7 @@ router.get('/analysis/exam', async (req, res) => {
          AND sem.semester = $3 
          AND sem.academic_year = $4
        WHERE s.division = $5 AND s.current_semester = $3
-       ORDER BY CAST(NULLIF(regexp_replace(s.roll_no, '[^0-9]', '', 'g'), '') AS INTEGER), s.roll_no`,
+       ORDER BY ${UNIVERSITY_PRN_ORDER_SQL}`,
       [subjectId, examType.id, semNum, academicYear, division]
     );
 
@@ -1394,7 +1397,7 @@ router.get('/marksheet/insem-cce', async (req, res) => {
          AND sem.semester = $3 
          AND sem.academic_year = $4
        WHERE s.division = $5 AND s.current_semester = $3
-       ORDER BY CAST(NULLIF(regexp_replace(s.roll_no, '[^0-9]', '', 'g'), '') AS INTEGER), s.roll_no`,
+       ORDER BY ${UNIVERSITY_PRN_ORDER_SQL}`,
       [subjectId, insemExam.id, semNum, academicYear, division]
     );
 
@@ -1513,7 +1516,7 @@ router.get('/marksheet/end-term-internal', async (req, res) => {
        FROM students s
        JOIN users u ON u.id = s.user_id
        WHERE s.division = $1 AND s.current_semester = $2
-       ORDER BY CAST(NULLIF(regexp_replace(s.roll_no, '[^0-9]', '', 'g'), '') AS INTEGER), s.roll_no`,
+       ORDER BY ${UNIVERSITY_PRN_ORDER_SQL}`,
       [division, semNum]
     );
 
@@ -1795,7 +1798,7 @@ router.get('/remedial/plans/:planId', async (req, res) => {
        JOIN students s ON s.id = rsr.student_id
        JOIN users u ON u.id = s.user_id
        WHERE rsr.plan_id = $1
-       ORDER BY CAST(NULLIF(regexp_replace(s.roll_no, '[^0-9]', '', 'g'), '') AS INTEGER), s.roll_no`,
+       ORDER BY ${UNIVERSITY_PRN_ORDER_SQL}`,
       [planId]
     );
 
@@ -2040,7 +2043,7 @@ router.post(
          FROM students s
          JOIN users u ON s.user_id = u.id
          WHERE s.division = $1
-         ORDER BY s.roll_no ASC`,
+         ORDER BY ${UNIVERSITY_PRN_ORDER_SQL}`,
         [targetClass]
       );
 

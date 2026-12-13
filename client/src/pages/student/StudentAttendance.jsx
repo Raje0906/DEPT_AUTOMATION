@@ -125,7 +125,7 @@ export default function StudentAttendance() {
     y += 18;
     doc.text('Student Signature: ____________________', 15, y);
     doc.text('Class Teacher / HOD: ____________________', 120, y);
-    doc.save(`Undertaking_${formatMonthYear(audit.month)}_${summary?.student?.roll_no || 'student'}.pdf`);
+    doc.save(`Undertaking_${formatMonthYear(audit.month)}_${summary?.student?.university_prn || summary?.student?.enrollment_no || 'student'}.pdf`);
   };
 
   const overall = summary?.overall || { percentage: 0, attendedEffective: 0, total: 0, classesNeeded: 0, safeToMiss: 0 };
@@ -144,7 +144,7 @@ export default function StudentAttendance() {
         <div>
           <h1 className="font-serif text-2xl sm:text-3xl font-bold text-ink">My Attendance</h1>
           <p className="text-sm text-draft mt-1">
-            {summary?.student?.roll_no} · {summary?.student?.division} · Lab Batch {summary?.student?.lab_batch || 'ALL'}
+            {summary?.student?.university_prn || summary?.student?.enrollment_no} · {summary?.student?.division} · Lab Batch {summary?.student?.lab_batch || 'ALL'}
           </p>
         </div>
         <span className={`px-3 py-1.5 text-xs font-bold border rounded-sm ${standing.cls}`}>

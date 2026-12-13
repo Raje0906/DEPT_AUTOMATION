@@ -188,7 +188,7 @@ async function runDefaulterAudit({ division, month, academicYear = '2026-27', se
        AND sma.month = $2
        AND sma.academic_year = $3
        AND sma.session_type = 'ALL'
-     ORDER BY s.roll_no ASC, sub.code ASC`,
+     ORDER BY NULLIF(regexp_replace(COALESCE(NULLIF(s.university_prn, ''), CASE WHEN s.enrollment_no ~ '^7[0-9A-Za-z]+$' THEN UPPER(TRIM(s.enrollment_no)) ELSE NULL END), '[^0-9]', '', 'g'), '')::bigint ASC NULLS LAST, COALESCE(NULLIF(s.university_prn, ''), UPPER(TRIM(s.enrollment_no))) ASC, sub.code ASC`,
     [normDiv, month, academicYear]
   );
 

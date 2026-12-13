@@ -2524,12 +2524,12 @@ export default function ManageClubs() {
                     Student Core Lead (President / Head)
                   </p>
                   <span className="text-[11px] text-draft">
-                    Enter PRN / Roll No &amp; click Fetch to auto-pull mobile &amp; details from database
+                    Enter University PRN &amp; click Fetch to auto-pull mobile &amp; details from database
                   </span>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
                   <div>
-                    <label className="input-label">PRN No / Roll No</label>
+                    <label className="input-label">University PRN</label>
                     <div className="flex gap-1.5">
                       <input
                         type="text"
@@ -2608,12 +2608,12 @@ export default function ManageClubs() {
                     Student Vice President
                   </p>
                   <span className="text-[11px] text-draft">
-                    Enter PRN / Roll No &amp; click Fetch to auto-pull mobile &amp; details from database
+                    Enter University PRN &amp; click Fetch to auto-pull mobile &amp; details from database
                   </span>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
                   <div>
-                    <label className="input-label">PRN No / Roll No</label>
+                    <label className="input-label">University PRN</label>
                     <div className="flex gap-1.5">
                       <input
                         type="text"
@@ -3091,7 +3091,7 @@ export default function ManageClubs() {
                         {clubMembers.map((m) => (
                           <tr key={m.id}>
                             <td className="font-bold text-ink">{m.student_name}</td>
-                            <td className="font-mono text-xs text-draft">{m.prn || m.roll_no || '—'}</td>
+                            <td className="font-mono text-xs text-draft">{m.university_prn || m.prn || '—'}</td>
                             <td className="text-xs">{m.division || m.class_year}</td>
                             <td>
                               <span className="badge badge-draft text-[10px]">{m.role}</span>
@@ -3122,7 +3122,7 @@ export default function ManageClubs() {
                     + Add Core Committee Member / Office Bearer
                   </h5>
                   <span className="text-[11px] text-draft">
-                    Enter PRN / Roll No to auto-detect class &amp; student details
+                    Enter University PRN to auto-detect class &amp; student details
                   </span>
                 </div>
                 <form
@@ -3232,7 +3232,6 @@ export default function ManageClubs() {
                       <span>
                         Auto-detected Class: <strong className="font-mono text-emerald-950">{memberAutoDetected.class}</strong>
                         {memberAutoDetected.name && <> · Student: <strong>{memberAutoDetected.name}</strong></>}
-                        {memberAutoDetected.rollNo && <span className="text-draft font-mono"> (Roll: {memberAutoDetected.rollNo})</span>}
                       </span>
                     </div>
                     {memberAutoDetected.name && newMemberData.student_name !== memberAutoDetected.name && (

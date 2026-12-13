@@ -266,7 +266,7 @@ export default function MarksEntry() {
       if (entry && !entry.isAbsent && entry.marksObtained !== '' && entry.marksObtained !== null) {
         const num = Number(entry.marksObtained);
         if (isNaN(num) || num < 0 || num > maxAllowed) {
-          toast.error(`Roll ${s.roll_no} (${s.name}): Marks must be between 0 and ${maxAllowed}.`);
+          toast.error(`PRN ${s.university_prn || s.enrollment_no} (${s.name}): Marks must be between 0 and ${maxAllowed}.`);
           return;
         }
       }
@@ -313,23 +313,23 @@ export default function MarksEntry() {
       const total = Math.round((att + a1 + a2 + tim) * 100) / 100;
 
       if (att < 0 || att > 5) {
-        toast.error(`Roll ${s.roll_no} (${s.name}): Attendance marks must be between 0 and 5.`);
+        toast.error(`PRN ${s.university_prn || s.enrollment_no} (${s.name}): Attendance marks must be between 0 and 5.`);
         return;
       }
       if (a1 < 0 || a1 > 7) {
-        toast.error(`Roll ${s.roll_no} (${s.name}): Assignment 1 marks must be between 0 and 7.`);
+        toast.error(`PRN ${s.university_prn || s.enrollment_no} (${s.name}): Assignment 1 marks must be between 0 and 7.`);
         return;
       }
       if (a2 < 0 || a2 > 7) {
-        toast.error(`Roll ${s.roll_no} (${s.name}): Assignment 2 marks must be between 0 and 7.`);
+        toast.error(`PRN ${s.university_prn || s.enrollment_no} (${s.name}): Assignment 2 marks must be between 0 and 7.`);
         return;
       }
       if (tim < 0 || tim > 6) {
-        toast.error(`Roll ${s.roll_no} (${s.name}): Timely Submission marks must be between 0 and 6.`);
+        toast.error(`PRN ${s.university_prn || s.enrollment_no} (${s.name}): Timely Submission marks must be between 0 and 6.`);
         return;
       }
       if (total < 0 || total > 25) {
-        toast.error(`Roll ${s.roll_no} (${s.name}): Total Term Work cannot exceed 25.`);
+        toast.error(`PRN ${s.university_prn || s.enrollment_no} (${s.name}): Total Term Work cannot exceed 25.`);
         return;
       }
     }
@@ -718,8 +718,7 @@ export default function MarksEntry() {
             <thead className="bg-amber-50/50 text-gray-700 font-bold uppercase text-[11px] tracking-wider">
               <tr>
                 <th className="px-4 py-3.5 text-left w-12">#</th>
-                <th className="px-4 py-3.5 text-left">Roll No</th>
-                <th className="px-4 py-3.5 text-left">PRN</th>
+                <th className="px-4 py-3.5 text-left">University PRN</th>
                 <th className="px-4 py-3.5 text-left">Student Name</th>
                 <th className="px-3 py-3.5 text-center bg-amber-100/40 text-amber-950">Attendance (Max 5)</th>
                 <th className="px-3 py-3.5 text-center bg-blue-50/40 text-blue-950">Assignment 1 (Max 7)</th>
@@ -741,8 +740,7 @@ export default function MarksEntry() {
                 return (
                   <tr key={st.student_id} className="hover:bg-amber-50/20 transition-colors">
                     <td className="px-4 py-3 text-gray-400 font-mono text-xs">{idx + 1}</td>
-                    <td className="px-4 py-3 font-mono font-bold text-gray-900">{st.roll_no}</td>
-                    <td className="px-4 py-3 font-mono text-xs text-gray-500">{st.university_prn || st.enrollment_no}</td>
+                    <td className="px-4 py-3 font-mono font-bold text-gray-900 text-xs">{st.university_prn || st.enrollment_no}</td>
                     <td className="px-4 py-3 font-semibold text-gray-900">{st.name}</td>
 
                     {/* Attendance (Max 5) */}
@@ -836,8 +834,7 @@ export default function MarksEntry() {
             <thead className="bg-gray-50 text-gray-700 font-bold uppercase text-[11px] tracking-wider">
               <tr>
                 <th className="px-4 py-3.5 text-left w-12">#</th>
-                <th className="px-4 py-3.5 text-left">Roll No</th>
-                <th className="px-4 py-3.5 text-left">PRN</th>
+                <th className="px-4 py-3.5 text-left">University PRN</th>
                 <th className="px-4 py-3.5 text-left">Student Name</th>
                 <th className="px-4 py-3.5 text-center">
                   Marks Obtained (Max {maxAllowed})
@@ -855,8 +852,7 @@ export default function MarksEntry() {
                 return (
                   <tr key={st.student_id} className="hover:bg-gray-50/75 transition-colors">
                     <td className="px-4 py-3 text-gray-400 font-mono text-xs">{idx + 1}</td>
-                    <td className="px-4 py-3 font-mono font-bold text-gray-900">{st.roll_no}</td>
-                    <td className="px-4 py-3 font-mono text-xs text-gray-500">{st.university_prn || st.enrollment_no}</td>
+                    <td className="px-4 py-3 font-mono font-bold text-gray-900 text-xs">{st.university_prn || st.enrollment_no}</td>
                     <td className="px-4 py-3 font-semibold text-gray-900">{st.name}</td>
 
                     {/* Marks Input */}

@@ -450,7 +450,6 @@ export default function ClubEventApprovals({ user, academicYear, clubs = [], isC
                 <span className="font-bold text-[var(--ink)] block">Submission Details:</span>
                 <p className="text-[var(--ink)]/80">
                   Submitted by: <strong>{viewDetailModal.submitted_by_name || 'Office Bearer'}</strong>
-                  {viewDetailModal.submitted_by_roll_no && ` (Roll: ${viewDetailModal.submitted_by_roll_no})`}
                   {viewDetailModal.submitted_by_prn && ` · PRN: ${viewDetailModal.submitted_by_prn}`}
                 </p>
                 {viewDetailModal.submitted_at && (

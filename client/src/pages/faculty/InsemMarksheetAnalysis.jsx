@@ -285,8 +285,7 @@ export default function InsemMarksheetAnalysis() {
                 <thead>
                   <tr className="bg-gray-100/70 border-b border-gray-200 text-gray-500 uppercase font-semibold">
                     <th className="py-2 px-3 w-10 text-center">Sr.</th>
-                    <th className="py-2 px-3">Roll No</th>
-                    <th className="py-2 px-3">PRN</th>
+                    <th className="py-2 px-3">University PRN</th>
                     <th className="py-2 px-3">Student Name</th>
                     <th className="py-2 px-3 text-center">Marks Obtained (/30)</th>
                     <th className="py-2 px-3 text-center">Result</th>
@@ -305,9 +304,6 @@ export default function InsemMarksheetAnalysis() {
                           {idx + 1}
                         </td>
                         <td className="py-2 px-3 font-mono font-bold text-gray-900">
-                          {st.roll_no}
-                        </td>
-                        <td className="py-2 px-3 font-mono text-gray-500">
                           {st.university_prn || st.enrollment_no}
                         </td>
                         <td className="py-2 px-3 font-medium text-gray-900">

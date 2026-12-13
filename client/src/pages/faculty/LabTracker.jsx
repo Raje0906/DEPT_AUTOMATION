@@ -472,7 +472,7 @@ export default function LabTracker() {
               <table className="w-full text-xs border-collapse">
                 <thead>
                   <tr className="bg-paper border-b border-rule text-left">
-                    <th className="p-3 font-mono text-draft">Roll</th>
+                    <th className="p-3 font-mono text-draft">Batch</th>
                     <th className="p-3 font-semibold text-ink min-w-[180px]">Student ({sortedStudents.length})</th>
                     {board.tasks.map(t => (
                       <th key={t.id} className="p-2 text-center font-mono min-w-[78px]" title={t.title}>
@@ -491,8 +491,7 @@ export default function LabTracker() {
                     return (
                       <tr key={st.student_id} className="hover:bg-paper/60">
                         <td className="p-3 font-mono font-bold text-navy">
-                          {st.roll_no}
-                          <span className="ml-1.5 text-2xs text-draft">{st.lab_batch}</span>
+                          {st.lab_batch || '—'}
                         </td>
                         <td className="p-3 font-medium text-ink">
                           {st.name}
@@ -563,7 +562,7 @@ export default function LabTracker() {
               <div>
                 <h3 className="text-lg font-bold text-ink">Review Student Handwritten PDF</h3>
                 <p className="text-xs text-draft mt-0.5">
-                  Roll {reviewCtx.student.roll_no} · {reviewCtx.student.name} ({reviewCtx.student.lab_batch})
+                  {reviewCtx.student.university_prn || reviewCtx.student.enrollment_no} · {reviewCtx.student.name} ({reviewCtx.student.lab_batch})
                 </p>
               </div>
               <button onClick={() => setReviewCtx(null)} className="text-xs px-2 py-1 border border-rule rounded-sm text-draft">

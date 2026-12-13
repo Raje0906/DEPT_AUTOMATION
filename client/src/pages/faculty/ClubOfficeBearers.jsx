@@ -209,7 +209,6 @@ export default function ClubOfficeBearers({ user, academicYear, clubs = [], isCl
                     <p className="text-sm font-bold text-[var(--ink)]">{president.student_name}</p>
                     <p className="text-xs font-mono text-[var(--ink)]/70 mt-0.5">
                       PRN: <span className="font-bold text-[var(--ink)]">{president.prn || 'N/A'}</span>
-                      {president.roll_no && <span className="ml-2">· Roll: {president.roll_no}</span>}
                     </p>
                   </div>
 
@@ -299,7 +298,6 @@ export default function ClubOfficeBearers({ user, academicYear, clubs = [], isCl
                     <p className="text-sm font-bold text-[var(--ink)]">{vicePresident.student_name}</p>
                     <p className="text-xs font-mono text-[var(--ink)]/70 mt-0.5">
                       PRN: <span className="font-bold text-[var(--ink)]">{vicePresident.prn || 'N/A'}</span>
-                      {vicePresident.roll_no && <span className="ml-2">· Roll: {vicePresident.roll_no}</span>}
                     </p>
                   </div>
 
@@ -427,7 +425,7 @@ export default function ClubOfficeBearers({ user, academicYear, clubs = [], isCl
                       <div>
                         <span className="font-bold text-[var(--ink)] block">{st.student_name}</span>
                         <span className="text-[11px] text-[var(--ink)]/60 font-mono">
-                          PRN: {st.prn} {st.roll_no ? `· Roll: ${st.roll_no}` : ''}
+                          PRN: {st.prn}
                         </span>
                       </div>
                       <span className="text-[10px] font-semibold bg-white border border-[var(--rule)] px-1.5 py-0.5 rounded text-[var(--ink)]/70">
@@ -453,7 +451,7 @@ export default function ClubOfficeBearers({ user, academicYear, clubs = [], isCl
                   </div>
                   <p className="font-bold text-[var(--ink)] text-sm">{selectedStudent.student_name}</p>
                   <p className="font-mono text-[11px] text-[var(--ink)]/80">
-                    PRN: {selectedStudent.prn} {selectedStudent.roll_no && `· Roll: ${selectedStudent.roll_no}`} · Division: {selectedStudent.division || 'TE'}
+                    PRN: {selectedStudent.prn} · Division: {selectedStudent.division || 'TE'}
                   </p>
                 </div>
               )}

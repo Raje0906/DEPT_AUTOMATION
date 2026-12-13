@@ -87,11 +87,32 @@ export function getCachedTodaySchedule(facultyId, dateStr) {
   }
 }
 
-export function sortByRollNo(list = []) {
-  return [...list].sort((a, b) =>
-    String(a?.roll_no || '').localeCompare(String(b?.roll_no || ''), undefined, { numeric: true, sensitivity: 'base' })
-  );
+function extractUniversityPrn(student) {
+  const direct = String(student?.university_prn || '').trim().toUpperCase();
+  if (direct) return direct;
+  const candidate = String(student?.prn || student?.enrollment_no || '').trim().toUpperCase();
+  return /^7[0-9A-Z]+$/.test(candidate) ? candidate : '';
 }
+
+export function sortByUniversityPrn(list = []) {
+  return [...list].sort((a, b) => {
+    const uprnA = extractUniversityPrn(a);
+    const uprnB = extractUniversityPrn(b);
+    if (uprnA && uprnB) {
+      const numA = parseInt(uprnA.replace(/\D/g, ''), 10);
+      const numB = parseInt(uprnB.replace(/\D/g, ''), 10);
+      if (!Number.isNaN(numA) && !Number.isNaN(numB) && numA !== numB) return numA - numB;
+      return uprnA.localeCompare(uprnB, undefined, { numeric: true, sensitivity: 'base' });
+    }
+    if (uprnA) return -1;
+    if (uprnB) return 1;
+    const fallbackA = String(a?.enrollment_no || a?.prn || a?.roll_no || '').trim().toUpperCase();
+    const fallbackB = String(b?.enrollment_no || b?.prn || b?.roll_no || '').trim().toUpperCase();
+    return fallbackA.localeCompare(fallbackB, undefined, { numeric: true, sensitivity: 'base' });
+  });
+}
+
+export const sortByRollNo = sortByUniversityPrn;
 
 export function cacheStudentAttendance(userId, dateStr, month, payload) {
   try {
