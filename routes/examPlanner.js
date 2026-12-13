@@ -437,12 +437,14 @@ router.get('/plans', async (req, res) => {
       const planIds = plans.map((p) => p.id);
       const seatsRes = await pool.query(
         `WITH numbered AS (
-           SELECT plan_id, room_no, student_id, bench_row, bench_col, seat_position, seat_label, roll_no, division,
-                  ROW_NUMBER() OVER (PARTITION BY plan_id, room_no ORDER BY bench_row ASC, bench_col ASC, seat_position ASC)::int AS seat_number
-           FROM exam_seating_allocations
-           WHERE plan_id = ANY($2)
+           SELECT a.plan_id, a.room_no, a.student_id, a.bench_row, a.bench_col, a.seat_position, a.seat_label, a.roll_no, a.division,
+                  COALESCE(NULLIF(a.university_prn, ''), NULLIF(s.university_prn, ''), CASE WHEN s.enrollment_no ~ '^7[0-9A-Za-z]+$' THEN UPPER(TRIM(s.enrollment_no)) ELSE NULL END) AS university_prn,
+                  ROW_NUMBER() OVER (PARTITION BY a.plan_id, a.room_no ORDER BY a.bench_row ASC, a.bench_col ASC, a.seat_position ASC)::int AS seat_number
+           FROM exam_seating_allocations a
+           JOIN students s ON s.id = a.student_id
+           WHERE a.plan_id = ANY($2)
          )
-         SELECT plan_id, room_no, bench_row, bench_col, seat_position, seat_label, seat_number, roll_no, division
+         SELECT plan_id, room_no, bench_row, bench_col, seat_position, seat_label, seat_number, roll_no, university_prn, division
          FROM numbered
          WHERE student_id = $1`,
         [req.user.student_id, planIds]
@@ -515,9 +517,12 @@ router.get('/plans/:id', async (req, res) => {
       }
       const assignedRooms = myDutiesRes.rows.map((d) => d.room_no);
       const roomSeatingRes = await pool.query(
-        `SELECT * FROM exam_seating_allocations
-         WHERE plan_id = $1 AND room_no = ANY($2)
-         ORDER BY room_no ASC, bench_row ASC, bench_col ASC, seat_position ASC`,
+        `SELECT a.*,
+                COALESCE(NULLIF(a.university_prn, ''), NULLIF(s.university_prn, ''), CASE WHEN s.enrollment_no ~ '^7[0-9A-Za-z]+$' THEN UPPER(TRIM(s.enrollment_no)) ELSE NULL END) AS university_prn
+         FROM exam_seating_allocations a
+         JOIN students s ON s.id = a.student_id
+         WHERE a.plan_id = $1 AND a.room_no = ANY($2)
+         ORDER BY a.room_no ASC, a.bench_row ASC, a.bench_col ASC, a.seat_position ASC`,
         [planId, assignedRooms]
       );
       return res.json({
@@ -534,9 +539,12 @@ router.get('/plans/:id', async (req, res) => {
 
     const [seatingRes, dutiesRes] = await Promise.all([
       pool.query(
-        `SELECT * FROM exam_seating_allocations
-         WHERE plan_id = $1
-         ORDER BY room_no ASC, bench_row ASC, bench_col ASC, seat_position ASC`,
+        `SELECT a.*,
+                COALESCE(NULLIF(a.university_prn, ''), NULLIF(s.university_prn, ''), CASE WHEN s.enrollment_no ~ '^7[0-9A-Za-z]+$' THEN UPPER(TRIM(s.enrollment_no)) ELSE NULL END) AS university_prn
+         FROM exam_seating_allocations a
+         JOIN students s ON s.id = a.student_id
+         WHERE a.plan_id = $1
+         ORDER BY a.room_no ASC, a.bench_row ASC, a.bench_col ASC, a.seat_position ASC`,
         [planId]
       ),
       pool.query(
@@ -661,7 +669,9 @@ router.post('/plans/generate', requireExamCoordinator, async (req, res) => {
     const [studentsRes, schedCtx] = await Promise.all([
       hasYear
         ? pool.query(
-            `SELECT s.id, s.roll_no, s.enrollment_no, s.division, s.current_semester AS semester, u.name
+            `SELECT s.id, s.roll_no, s.enrollment_no,
+                    COALESCE(NULLIF(s.university_prn, ''), CASE WHEN s.enrollment_no ~ '^7[0-9A-Za-z]+$' THEN UPPER(TRIM(s.enrollment_no)) ELSE NULL END) AS university_prn,
+                    s.division, s.current_semester AS semester, u.name
              FROM students s
              JOIN users u ON u.id = s.user_id
              WHERE u.is_active = TRUE
@@ -670,7 +680,9 @@ router.post('/plans/generate', requireExamCoordinator, async (req, res) => {
             [cleanYear]
           )
         : pool.query(
-            `SELECT s.id, s.roll_no, s.enrollment_no, s.division, s.current_semester AS semester, u.name
+            `SELECT s.id, s.roll_no, s.enrollment_no,
+                    COALESCE(NULLIF(s.university_prn, ''), CASE WHEN s.enrollment_no ~ '^7[0-9A-Za-z]+$' THEN UPPER(TRIM(s.enrollment_no)) ELSE NULL END) AS university_prn,
+                    s.division, s.current_semester AS semester, u.name
              FROM students s
              JOIN users u ON u.id = s.user_id
              WHERE u.is_active = TRUE AND s.division = ANY($1)`,
@@ -772,7 +784,7 @@ router.post('/plans/generate', requireExamCoordinator, async (req, res) => {
     if (seatingResult.allocations.length > 0) {
       const vals = [];
       const tuples = seatingResult.allocations.map((a, idx) => {
-        const b = idx * 12;
+        const b = idx * 13;
         vals.push(
           plan.id,
           a.room_no,
@@ -783,15 +795,16 @@ router.post('/plans/generate', requireExamCoordinator, async (req, res) => {
           a.student_id,
           a.roll_no,
           a.enrollment_no,
+          a.university_prn,
           a.student_name,
           a.division,
           a.semester
         );
-        return `($${b + 1},$${b + 2},$${b + 3},$${b + 4},$${b + 5},$${b + 6},$${b + 7},$${b + 8},$${b + 9},$${b + 10},$${b + 11},$${b + 12})`;
+        return `($${b + 1},$${b + 2},$${b + 3},$${b + 4},$${b + 5},$${b + 6},$${b + 7},$${b + 8},$${b + 9},$${b + 10},$${b + 11},$${b + 12},$${b + 13})`;
       });
       await client.query(
         `INSERT INTO exam_seating_allocations
-           (plan_id, room_no, bench_row, bench_col, seat_position, seat_label, student_id, roll_no, enrollment_no, student_name, division, semester)
+           (plan_id, room_no, bench_row, bench_col, seat_position, seat_label, student_id, roll_no, enrollment_no, university_prn, student_name, division, semester)
          VALUES ${tuples.join(', ')}`,
         vals
       );

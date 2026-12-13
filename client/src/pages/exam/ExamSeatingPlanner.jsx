@@ -612,12 +612,11 @@ export default function ExamSeatingPlanner() {
 
   const exportSeatingCsv = () => {
     if (!planDetail?.seating?.length) return;
-    const headers = ['Room', 'Seat No', 'Roll No', 'PRN', 'Student Name', 'Year', 'Semester'];
+    const headers = ['Room', 'Seat No', 'University PRN', 'Student Name', 'Year', 'Semester'];
     const rows = planDetail.seating.map((s) => [
       s.room_no,
       seatNumberById[s.id] || s.seat_label,
-      s.roll_no,
-      s.enrollment_no || '',
+      s.university_prn || '',
       `"${String(s.student_name || '').replace(/"/g, '""')}"`,
       getYearGroup(s.division, s.semester),
       s.semester,
@@ -1173,8 +1172,7 @@ export default function ExamSeatingPlanner() {
     const q = searchTerm.trim().toLowerCase();
     return all.filter(
       (s) =>
-        String(s.roll_no || '').toLowerCase().includes(q) ||
-        String(s.enrollment_no || '').toLowerCase().includes(q) ||
+        String(s.university_prn || '').toLowerCase().includes(q) ||
         String(s.student_name || '').toLowerCase().includes(q)
     );
   }, [planDetail, activeRoom, searchTerm]);
@@ -1242,7 +1240,7 @@ export default function ExamSeatingPlanner() {
                       Room {p.my_seat.room_no} · Seat {p.my_seat.seat_number || (/^\d+$/.test(String(p.my_seat.seat_label || '').trim()) ? p.my_seat.seat_label : '—')}
                     </div>
                     <div className="text-[11px] text-emerald-800">
-                      Roll No: {p.my_seat.roll_no} · Year: {getYearGroup(p.my_seat.division, p.my_seat.semester)}
+                      University PRN: {p.my_seat.university_prn || '—'} · Year: {getYearGroup(p.my_seat.division, p.my_seat.semester)}
                     </div>
                   </div>
                 ) : (
@@ -1406,7 +1404,7 @@ export default function ExamSeatingPlanner() {
                     type="text"
                     value={searchTerm}
                     onChange={(e) => setSearchTerm(e.target.value)}
-                    placeholder="Filter by roll no, PRN, or name…"
+                    placeholder="Filter by University PRN or name…"
                     className="input-field h-8 text-xs w-64"
                   />
                 </div>
@@ -1416,8 +1414,7 @@ export default function ExamSeatingPlanner() {
                     <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase text-[10px] font-bold">
                       <tr>
                         <th className="px-4 py-2.5 text-left">Seat No</th>
-                        <th className="px-4 py-2.5 text-left">Roll No</th>
-                        <th className="px-4 py-2.5 text-left">PRN</th>
+                        <th className="px-4 py-2.5 text-left">University PRN</th>
                         <th className="px-4 py-2.5 text-left">Student Name</th>
                         <th className="px-4 py-2.5 text-left">Year</th>
                         <th className="px-4 py-2.5 text-left">Semester</th>
@@ -1426,7 +1423,7 @@ export default function ExamSeatingPlanner() {
                     <tbody className="divide-y divide-slate-100">
                       {activeRoomSeats.length === 0 ? (
                         <tr>
-                          <td colSpan={6} className="px-4 py-8 text-center text-slate-400">
+                          <td colSpan={5} className="px-4 py-8 text-center text-slate-400">
                             No students seated in Room {activeRoom}.
                           </td>
                         </tr>
@@ -1434,8 +1431,7 @@ export default function ExamSeatingPlanner() {
                         activeRoomSeats.map((seat) => (
                           <tr key={seat.id} className="hover:bg-slate-50/70">
                             <td className="px-4 py-2.5 font-mono font-bold text-[var(--navy)]">{seatNumberById[seat.id] || seat.seat_label}</td>
-                            <td className="px-4 py-2.5 font-mono font-semibold text-slate-900">{seat.roll_no}</td>
-                            <td className="px-4 py-2.5 font-mono text-slate-500">{seat.enrollment_no || '—'}</td>
+                            <td className="px-4 py-2.5 font-mono font-semibold text-slate-900">{seat.university_prn || '—'}</td>
                             <td className="px-4 py-2.5 font-medium text-slate-900">{seat.student_name}</td>
                             <td className="px-4 py-2.5">
                               <span className={`px-2 py-0.5 rounded border text-[10px] font-semibold ${cohortColorMap[getYearGroup(seat.division, seat.semester)] || 'bg-slate-50 border-slate-200 text-slate-700'}`}>
@@ -2023,7 +2019,7 @@ export default function ExamSeatingPlanner() {
                   type="text"
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
-                  placeholder="Filter by roll no, PRN, or name…"
+                  placeholder="Filter by University PRN or name…"
                   className="input-field h-8 text-xs w-64"
                 />
               </div>
@@ -2062,8 +2058,7 @@ export default function ExamSeatingPlanner() {
                   <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase text-[10px] font-bold">
                     <tr>
                       <th className="px-4 py-2.5 text-left">Seat No</th>
-                      <th className="px-4 py-2.5 text-left">Roll No</th>
-                      <th className="px-4 py-2.5 text-left">PRN</th>
+                      <th className="px-4 py-2.5 text-left">University PRN</th>
                       <th className="px-4 py-2.5 text-left">Student Name</th>
                       <th className="px-4 py-2.5 text-left">Year</th>
                       <th className="px-4 py-2.5 text-left">Semester</th>
@@ -2072,7 +2067,7 @@ export default function ExamSeatingPlanner() {
                   <tbody className="divide-y divide-slate-100">
                     {activeRoomSeats.length === 0 ? (
                       <tr>
-                        <td colSpan={6} className="px-4 py-8 text-center text-slate-400">
+                        <td colSpan={5} className="px-4 py-8 text-center text-slate-400">
                           No students matched in Room {activeRoom}.
                         </td>
                       </tr>
@@ -2080,8 +2075,7 @@ export default function ExamSeatingPlanner() {
                       activeRoomSeats.map((seat) => (
                         <tr key={seat.id} className="hover:bg-slate-50/70">
                           <td className="px-4 py-2.5 font-mono font-bold text-[var(--navy)]">{seatNumberById[seat.id] || seat.seat_label}</td>
-                          <td className="px-4 py-2.5 font-mono font-semibold text-slate-900">{seat.roll_no}</td>
-                          <td className="px-4 py-2.5 font-mono text-slate-500">{seat.enrollment_no || '—'}</td>
+                          <td className="px-4 py-2.5 font-mono font-semibold text-slate-900">{seat.university_prn || '—'}</td>
                           <td className="px-4 py-2.5 font-medium text-slate-900">{seat.student_name}</td>
                           <td className="px-4 py-2.5">
                             <span className={`px-2 py-0.5 rounded border text-[10px] font-semibold ${cohortColorMap[getYearGroup(seat.division, seat.semester)] || 'bg-slate-50 border-slate-200 text-slate-700'}`}>

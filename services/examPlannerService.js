@@ -91,6 +91,33 @@ function getFreeAndBusyFaculty({
   return { freeFaculty, busyFaculty };
 }
 
+function getUniversityPrn(student) {
+  const direct = String(student?.university_prn || '').trim().toUpperCase();
+  if (direct) return direct;
+  const enr = String(student?.enrollment_no || '').trim().toUpperCase();
+  if (/^7[0-9A-Z]+$/.test(enr)) return enr;
+  return '';
+}
+
+function parseUniversityPrnParts(prn) {
+  const raw = String(prn || '').trim().toUpperCase();
+  const match = raw.match(/^(\d+)([A-Z]*)$/);
+  if (match) {
+    return {
+      raw,
+      hasNum: true,
+      num: parseInt(match[1], 10),
+      suffix: match[2] || '',
+    };
+  }
+  return {
+    raw,
+    hasNum: false,
+    num: Number.MAX_SAFE_INTEGER,
+    suffix: raw,
+  };
+}
+
 function parseRollParts(rollNo) {
   const raw = String(rollNo || '').trim();
   const numMatch = raw.match(/(\d+)$/);
@@ -100,11 +127,22 @@ function parseRollParts(rollNo) {
   };
 }
 
-function compareStudentsByRoll(a, b) {
-  const pa = parseRollParts(a.roll_no || a.enrollment_no);
-  const pb = parseRollParts(b.roll_no || b.enrollment_no);
-  if (pa.num !== pb.num) return pa.num - pb.num;
-  return pa.raw.localeCompare(pb.raw);
+function compareStudentsByUniversityPrn(a, b) {
+  const prnA = getUniversityPrn(a);
+  const prnB = getUniversityPrn(b);
+  if (prnA && prnB) {
+    const pa = parseUniversityPrnParts(prnA);
+    const pb = parseUniversityPrnParts(prnB);
+    if (pa.num !== pb.num) return pa.num - pb.num;
+    return pa.suffix.localeCompare(pb.suffix);
+  }
+  if (prnA) return -1;
+  if (prnB) return 1;
+
+  const ra = parseRollParts(a.roll_no || a.enrollment_no);
+  const rb = parseRollParts(b.roll_no || b.enrollment_no);
+  if (ra.num !== rb.num) return ra.num - rb.num;
+  return ra.raw.localeCompare(rb.raw);
 }
 
 /**
@@ -131,7 +169,7 @@ function generateSeatingChart(students, rooms) {
     a.semester !== b.semester ? a.semester - b.semester : a.division.localeCompare(b.division)
   );
   for (const c of cohorts) {
-    c.queue.sort(compareStudentsByRoll);
+    c.queue.sort(compareStudentsByUniversityPrn);
   }
 
   const pickCohort = (forbiddenKeys = [], preferDifferentSemesterFrom = null) => {
@@ -209,6 +247,7 @@ function generateSeatingChart(students, rooms) {
             student_id: student.id,
             roll_no: student.roll_no || student.enrollment_no || String(student.id),
             enrollment_no: student.enrollment_no || null,
+            university_prn: getUniversityPrn(student) || null,
             student_name: student.name,
             division: student.division || 'General',
             semester: Number(student.semester || 0),
@@ -352,7 +391,8 @@ function assignInvigilators({
 }
 
 module.exports = {
-  compareStudentsByRoll,
+  compareStudentsByUniversityPrn,
+  compareStudentsByRoll: compareStudentsByUniversityPrn,
   generateSeatingChart,
   assignInvigilators,
   getFreeAndBusyFaculty,

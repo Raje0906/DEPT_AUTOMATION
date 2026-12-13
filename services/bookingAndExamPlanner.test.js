@@ -168,3 +168,21 @@ test('examPlannerService: getFreeAndBusyFaculty filters timetable & exam clashes
   assert.equal(res.duties.find((d) => d.room_no === '303').faculty_id, 3);
   assert.equal(res.duties.find((d) => d.room_no === '305').faculty_id, 4);
 });
+
+test('examPlannerService: sorts and maps single-year exam seating by University PRN', () => {
+  const students = [
+    { id: 10, roll_no: '46', enrollment_no: 'F23111050', university_prn: '72313192K', division: 'TE', semester: 5, name: 'Soham' },
+    { id: 11, roll_no: '46', enrollment_no: 'F23113051', university_prn: '72312799K', division: 'TE', semester: 5, name: 'Aadish' },
+    { id: 12, roll_no: '1', enrollment_no: 'F23112050', university_prn: '72313148B', division: 'TE', semester: 5, name: 'Aditya' },
+  ];
+  const rooms = [{ room_no: '303', rows: 1, cols: 3, seats_per_bench: 1 }];
+  const res = generateSeatingChart(students, rooms);
+  assert.deepEqual(
+    res.allocations.map((a) => ({ seat: a.seat_label, univ: a.university_prn })),
+    [
+      { seat: '1', univ: '72312799K' },
+      { seat: '2', univ: '72313148B' },
+      { seat: '3', univ: '72313192K' },
+    ]
+  );
+});
