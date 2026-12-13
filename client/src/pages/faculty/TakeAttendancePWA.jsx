@@ -396,7 +396,7 @@ export default function TakeAttendancePWA() {
     if (!regStudents.length) return;
     const rows = regStudents.map(s => ({
       'Roll No': s.roll_no,
-      'PRN / Enrollment': s.enrollment_no,
+      'PRN / Enrollment': s.university_prn || s.enrollment_no,
       'Student Name': s.name,
       'Batch': s.lab_batch,
       'Total Lectures': s.total,
@@ -416,6 +416,7 @@ export default function TakeAttendancePWA() {
     return roster.filter(s =>
       s.roll_no?.toLowerCase().includes(q) ||
       s.name?.toLowerCase().includes(q) ||
+      s.university_prn?.toLowerCase().includes(q) ||
       s.enrollment_no?.toLowerCase().includes(q)
     );
   }, [roster, searchTerm]);
@@ -868,7 +869,7 @@ export default function TakeAttendancePWA() {
                   {regStudents.map(st => (
                     <tr key={st.student_id}>
                       <td className="py-2 px-3 font-mono text-xs">{st.roll_no}</td>
-                      <td className="py-2 px-3 font-mono text-xs text-draft">{st.enrollment_no}</td>
+                      <td className="py-2 px-3 font-mono text-xs text-draft">{st.university_prn || st.enrollment_no}</td>
                       <td className="py-2 px-3 font-medium text-ink">{st.name}</td>
                       <td className="py-2 px-3 text-xs text-draft">{st.lab_batch}</td>
                       <td className="py-2 px-3 text-right font-mono text-xs">{st.attendedEffective} / {st.total}</td>

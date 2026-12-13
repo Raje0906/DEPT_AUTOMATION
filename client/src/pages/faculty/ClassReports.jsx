@@ -66,6 +66,7 @@ export default function ClassReports() {
     return (
       s.name?.toLowerCase().includes(q) ||
       s.roll_no?.toLowerCase().includes(q) ||
+      s.university_prn?.toLowerCase().includes(q) ||
       s.enrollment_no?.toLowerCase().includes(q) ||
       s.grade?.toLowerCase().includes(q)
     );
@@ -400,7 +401,7 @@ export default function ClassReports() {
                           {s.roll_no}
                         </td>
                         <td className="py-2 px-3 font-mono text-[11px] text-gray-500">
-                          {s.enrollment_no}
+                          {s.university_prn || s.enrollment_no}
                         </td>
                         <td className="py-2 px-3 font-semibold text-gray-900">
                           {s.name}

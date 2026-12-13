@@ -170,7 +170,7 @@ export default function MarksApproval() {
                 <tr key={st.student_id} className="hover:bg-gray-50/75 transition-colors">
                   <td className="px-4 py-3 text-gray-400 font-mono text-xs">{idx + 1}</td>
                   <td className="px-4 py-3 font-mono font-bold text-gray-800">{st.roll_no}</td>
-                  <td className="px-4 py-3 font-mono text-xs text-gray-500">{st.enrollment_no}</td>
+                  <td className="px-4 py-3 font-mono text-xs text-gray-500">{st.university_prn || st.enrollment_no}</td>
                   <td className="px-4 py-3 font-medium text-gray-900">{st.student_name}</td>
                   {examTypes.map(et => {
                     const m = st.marks[et.code];

@@ -210,7 +210,7 @@ router.get('/marks/:subjectId', async (req, res) => {
 
     // Fetch marks per student
     const marksResult = await pool.query(
-      `SELECT st.id AS student_id, st.roll_no, st.enrollment_no, u.name AS student_name,
+      `SELECT st.id AS student_id, st.roll_no, st.enrollment_no, st.university_prn, u.name AS student_name,
               sem.marks_obtained, sem.is_absent, sem.status,
               et.id AS exam_type_id, et.code AS exam_code, et.name AS exam_name
        FROM students st
@@ -231,6 +231,7 @@ router.get('/marks/:subjectId', async (req, res) => {
           student_id: row.student_id,
           roll_no: row.roll_no,
           enrollment_no: row.enrollment_no,
+          university_prn: row.university_prn || null,
           student_name: row.student_name,
           marks: {},
           overall_status: 'draft'

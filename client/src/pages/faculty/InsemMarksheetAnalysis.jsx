@@ -308,7 +308,7 @@ export default function InsemMarksheetAnalysis() {
                           {st.roll_no}
                         </td>
                         <td className="py-2 px-3 font-mono text-gray-500">
-                          {st.enrollment_no}
+                          {st.university_prn || st.enrollment_no}
                         </td>
                         <td className="py-2 px-3 font-medium text-gray-900">
                           {st.student_name}

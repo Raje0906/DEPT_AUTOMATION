@@ -280,7 +280,9 @@ router.get('/subject-register', requireRole('faculty', 'hod'), async (req, res) 
     }
 
     const resRows = await pool.query(
-      `SELECT s.id AS student_id, s.roll_no, s.enrollment_no, COALESCE(s.lab_batch, 'ALL') AS lab_batch, u.name,
+      `SELECT s.id AS student_id, s.roll_no, s.enrollment_no,
+              COALESCE(NULLIF(s.university_prn, ''), CASE WHEN s.enrollment_no ~ '^7[0-9A-Za-z]+$' THEN UPPER(TRIM(s.enrollment_no)) ELSE NULL END) AS university_prn,
+              COALESCE(s.lab_batch, 'ALL') AS lab_batch, u.name,
               COALESCE(SUM(sma.total_lectures), 0)::int AS total_lectures,
               COALESCE(SUM(sma.attended_lectures), 0)::int AS attended_lectures,
               COALESCE(SUM(sma.od_medical_lectures), 0)::int AS od_medical_lectures
@@ -294,7 +296,7 @@ router.get('/subject-register', requireRole('faculty', 'hod'), async (req, res) 
          AND sma.session_type = 'ALL'
          ${monthClause}
        WHERE LOWER(TRIM(s.division)) = LOWER(TRIM($2))
-       GROUP BY s.id, s.roll_no, s.enrollment_no, s.lab_batch, u.name
+       GROUP BY s.id, s.roll_no, s.enrollment_no, s.university_prn, s.lab_batch, u.name
        ORDER BY ${ROLL_NO_ORDER_SQL}`,
       params
     );
@@ -419,7 +421,9 @@ router.get('/audit', requireRole('faculty', 'hod'), async (req, res) => {
 
     const [auditsRes, ledgerRes] = await Promise.all([
       pool.query(
-        `SELECT ada.*, s.roll_no, s.enrollment_no, s.mobile, u.name, u.email
+        `SELECT ada.*, s.roll_no, s.enrollment_no,
+                COALESCE(NULLIF(s.university_prn, ''), CASE WHEN s.enrollment_no ~ '^7[0-9A-Za-z]+$' THEN UPPER(TRIM(s.enrollment_no)) ELSE NULL END) AS university_prn,
+                s.mobile, u.name, u.email
          FROM attendance_defaulter_audits ada
          JOIN students s ON s.id = ada.student_id
          JOIN users u ON u.id = s.user_id
@@ -429,7 +433,9 @@ router.get('/audit', requireRole('faculty', 'hod'), async (req, res) => {
         [division, month, academicYear]
       ),
       pool.query(
-        `SELECT s.id AS student_id, s.roll_no, s.enrollment_no, u.name,
+        `SELECT s.id AS student_id, s.roll_no, s.enrollment_no,
+                COALESCE(NULLIF(s.university_prn, ''), CASE WHEN s.enrollment_no ~ '^7[0-9A-Za-z]+$' THEN UPPER(TRIM(s.enrollment_no)) ELSE NULL END) AS university_prn,
+                u.name,
                 COALESCE(SUM(sma.total_lectures), 0)::int AS total_lectures,
                 COALESCE(SUM(sma.attended_lectures), 0)::int AS attended_lectures,
                 COALESCE(SUM(sma.od_medical_lectures), 0)::int AS od_lectures
@@ -438,7 +444,7 @@ router.get('/audit', requireRole('faculty', 'hod'), async (req, res) => {
          LEFT JOIN student_monthly_attendance sma
            ON sma.student_id = s.id AND sma.month = $2 AND sma.academic_year = $3 AND sma.session_type = 'ALL'
          WHERE LOWER(TRIM(s.division)) = LOWER(TRIM($1))
-         GROUP BY s.id, s.roll_no, s.enrollment_no, u.name
+         GROUP BY s.id, s.roll_no, s.enrollment_no, s.university_prn, u.name
          ORDER BY ${ROLL_NO_ORDER_SQL}`,
         [division, month, academicYear]
       ),
@@ -528,7 +534,9 @@ router.post('/notify-defaulters', requireRole('faculty', 'hod'), async (req, res
     }
 
     const auditsRes = await pool.query(
-      `SELECT ada.*, s.enrollment_no, s.roll_no, s.mobile, u.name, u.email
+      `SELECT ada.*, s.enrollment_no,
+              COALESCE(NULLIF(s.university_prn, ''), CASE WHEN s.enrollment_no ~ '^7[0-9A-Za-z]+$' THEN UPPER(TRIM(s.enrollment_no)) ELSE NULL END) AS university_prn,
+              s.roll_no, s.mobile, u.name, u.email
        FROM attendance_defaulter_audits ada
        JOIN students s ON s.id = ada.student_id
        JOIN users u ON u.id = s.user_id
@@ -582,7 +590,9 @@ router.get('/leaves', requireRole('faculty', 'hod'), async (req, res) => {
     const { division, status } = req.query;
     const params = [];
     let sql = `
-      SELECT lr.*, s.roll_no, s.enrollment_no, u.name AS student_name
+      SELECT lr.*, s.roll_no, s.enrollment_no,
+             COALESCE(NULLIF(s.university_prn, ''), CASE WHEN s.enrollment_no ~ '^7[0-9A-Za-z]+$' THEN UPPER(TRIM(s.enrollment_no)) ELSE NULL END) AS university_prn,
+             u.name AS student_name
       FROM attendance_leave_requests lr
       JOIN students s ON s.id = lr.student_id
       JOIN users u ON u.id = s.user_id

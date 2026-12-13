@@ -78,7 +78,7 @@ export default function StudentClubActivities() {
       : 'TE-B';
     setRegFormData({
       student_name: user?.name || '',
-      prn: user?.enrollment_no || user?.roll_no || '',
+      prn: user?.university_prn || user?.enrollment_no || user?.roll_no || '',
       roll_no: user?.roll_no || '',
       division: divStr,
       class_year: user?.class_year || 'TE',
@@ -879,7 +879,7 @@ export default function StudentClubActivities() {
                       </div>
                       <div>
                         <span className="text-draft block">PRN / Roll:</span>
-                        <strong className="text-ink">{user?.enrollment_no || user?.roll_no}</strong>
+                        <strong className="text-ink">{user?.university_prn || user?.enrollment_no || user?.roll_no}</strong>
                       </div>
                       <div>
                         <span className="text-draft block">Class:</span>

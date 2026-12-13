@@ -594,7 +594,9 @@ router.get('/marks/:subjectId', async (req, res) => {
 
     // Fetch enrolled students with marks for the selected exam_type using composite index
     const studentsResult = await pool.query(
-      `SELECT s.id AS student_id, s.roll_no, s.enrollment_no, u.name,
+      `SELECT s.id AS student_id, s.roll_no, s.enrollment_no,
+              COALESCE(NULLIF(s.university_prn, ''), CASE WHEN s.enrollment_no ~ '^7[0-9A-Za-z]+$' THEN UPPER(TRIM(s.enrollment_no)) ELSE NULL END) AS university_prn,
+              u.name,
               sem.id AS mark_id, sem.marks_obtained, sem.is_absent, sem.status, sem.last_modified_at,
               tw.attendance_marks, tw.assignment_1_marks, tw.assignment_2_marks, tw.timely_submission_marks, tw.total_tw_marks
        FROM students s
@@ -977,7 +979,9 @@ router.get('/reports/class-performance', verifyToken, async (req, res) => {
 
     // Fetch students enrolled in this division
     const studentsRes = await pool.query(
-      `SELECT s.id AS student_id, s.roll_no, s.enrollment_no, u.name
+      `SELECT s.id AS student_id, s.roll_no, s.enrollment_no,
+              COALESCE(NULLIF(s.university_prn, ''), CASE WHEN s.enrollment_no ~ '^7[0-9A-Za-z]+$' THEN UPPER(TRIM(s.enrollment_no)) ELSE NULL END) AS university_prn,
+              u.name
        FROM students s
        JOIN users u ON u.id = s.user_id
        WHERE (s.division = $1 OR s.division = REPLACE($1, ' Comp ', ' ') OR REPLACE(s.division, ' Comp ', ' ') = $1)
@@ -1026,6 +1030,7 @@ router.get('/reports/class-performance', verifyToken, async (req, res) => {
         student_id: st.student_id,
         roll_no: st.roll_no,
         enrollment_no: st.enrollment_no,
+        university_prn: st.university_prn || null,
         name: st.name,
         insem_marks: insemRow ? Number(insemRow.marks_obtained) : null,
         endsem_marks: endsemRow ? Number(endsemRow.marks_obtained) : null,
@@ -1048,7 +1053,7 @@ router.get('/reports/class-performance', verifyToken, async (req, res) => {
         rank: idx + 1,
         name: s.name,
         roll: s.roll_no,
-        prn: s.enrollment_no,
+        prn: s.university_prn || s.enrollment_no,
         marks: `${s.total_marks}/${s.max_marks}`,
         total: s.total_marks,
         percentage: `${s.percentage}%`,
@@ -1247,7 +1252,9 @@ router.get('/analysis/exam', async (req, res) => {
 
     // Fetch students with their exam marks
     const studentsRes = await pool.query(
-      `SELECT s.id AS student_id, s.roll_no, s.enrollment_no, u.name,
+      `SELECT s.id AS student_id, s.roll_no, s.enrollment_no,
+              COALESCE(NULLIF(s.university_prn, ''), CASE WHEN s.enrollment_no ~ '^7[0-9A-Za-z]+$' THEN UPPER(TRIM(s.enrollment_no)) ELSE NULL END) AS university_prn,
+              u.name,
               sem.marks_obtained, sem.is_absent, sem.status AS mark_status, sem.last_modified_at
        FROM students s
        JOIN users u ON u.id = s.user_id
@@ -1375,7 +1382,9 @@ router.get('/marksheet/insem-cce', async (req, res) => {
 
     // Student marks
     const studentsRes = await pool.query(
-      `SELECT s.id AS student_id, s.roll_no, s.enrollment_no, u.name AS student_name,
+      `SELECT s.id AS student_id, s.roll_no, s.enrollment_no,
+              COALESCE(NULLIF(s.university_prn, ''), CASE WHEN s.enrollment_no ~ '^7[0-9A-Za-z]+$' THEN UPPER(TRIM(s.enrollment_no)) ELSE NULL END) AS university_prn,
+              u.name AS student_name,
               sem.marks_obtained, sem.is_absent, sem.status AS mark_status
        FROM students s
        JOIN users u ON u.id = s.user_id
@@ -1498,7 +1507,9 @@ router.get('/marksheet/end-term-internal', async (req, res) => {
 
     // Fetch students
     const studentsRes = await pool.query(
-      `SELECT s.id AS student_id, s.roll_no, s.enrollment_no, u.name AS student_name
+      `SELECT s.id AS student_id, s.roll_no, s.enrollment_no,
+              COALESCE(NULLIF(s.university_prn, ''), CASE WHEN s.enrollment_no ~ '^7[0-9A-Za-z]+$' THEN UPPER(TRIM(s.enrollment_no)) ELSE NULL END) AS university_prn,
+              u.name AS student_name
        FROM students s
        JOIN users u ON u.id = s.user_id
        WHERE s.division = $1 AND s.current_semester = $2
@@ -1777,7 +1788,9 @@ router.get('/remedial/plans/:planId', async (req, res) => {
     }
 
     const recordsRes = await pool.query(
-      `SELECT rsr.*, s.roll_no, s.enrollment_no, u.name AS student_name, u.email AS student_email
+      `SELECT rsr.*, s.roll_no, s.enrollment_no,
+              COALESCE(NULLIF(s.university_prn, ''), CASE WHEN s.enrollment_no ~ '^7[0-9A-Za-z]+$' THEN UPPER(TRIM(s.enrollment_no)) ELSE NULL END) AS university_prn,
+              u.name AS student_name, u.email AS student_email
        FROM remedial_student_records rsr
        JOIN students s ON s.id = rsr.student_id
        JOIN users u ON u.id = s.user_id
@@ -2021,7 +2034,9 @@ router.post(
 
       // Fetch enrolled students of this specific target class from PostgreSQL
       const studentRes = await pool.query(
-        `SELECT u.name, s.roll_no, s.enrollment_no, s.division
+        `SELECT u.name, s.roll_no, s.enrollment_no,
+                COALESCE(NULLIF(s.university_prn, ''), CASE WHEN s.enrollment_no ~ '^7[0-9A-Za-z]+$' THEN UPPER(TRIM(s.enrollment_no)) ELSE NULL END) AS university_prn,
+                s.division
          FROM students s
          JOIN users u ON s.user_id = u.id
          WHERE s.division = $1

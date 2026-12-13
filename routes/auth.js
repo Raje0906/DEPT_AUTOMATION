@@ -113,7 +113,9 @@ router.post('/login', loginLimiter, async (req, res) => {
          JOIN students s ON s.user_id = u.id
          WHERE LOWER(TRIM(s.roll_no)) = $1 
             OR LOWER(TRIM(s.enrollment_no)) = $1
+            OR LOWER(TRIM(COALESCE(s.university_prn, ''))) = $1
             OR LOWER(TRIM(s.enrollment_no)) = $2
+            OR LOWER(TRIM(COALESCE(s.university_prn, ''))) = $2
             OR LOWER(TRIM(s.roll_no)) = $2
             OR ($1 IN ('student', 'studentdemo') AND s.enrollment_no = 'F23112050')
             OR ($3::text IS NOT NULL AND (
@@ -121,7 +123,11 @@ router.post('/login', loginLimiter, async (req, res) => {
                 OR s.roll_no = LPAD($3, 3, '0') 
                 OR LOWER(TRIM(s.roll_no)) = 'ce6a' || LPAD($3, 3, '0')
                 OR LOWER(TRIM(s.roll_no)) = 'ce6a' || $3
-            ))`,
+            ))
+         ORDER BY
+           CASE WHEN s.division ~* 'Comp' THEN 0 ELSE 1 END,
+           CASE WHEN s.enrollment_no ~* '^F' THEN 0 ELSE 1 END,
+           u.id DESC`,
         [cleanId, userPrefix, parsedRoll]
       );
     }
@@ -180,7 +186,10 @@ router.post('/login', loginLimiter, async (req, res) => {
     let roleData = {};
     if (user.role === 'student') {
       const s = await pool.query(
-        `SELECT id AS student_id, roll_no, enrollment_no, batch, current_semester, division FROM students WHERE user_id = $1`,
+        `SELECT id AS student_id, roll_no, enrollment_no,
+                COALESCE(NULLIF(university_prn, ''), CASE WHEN enrollment_no ~ '^7[0-9A-Za-z]+$' THEN UPPER(TRIM(enrollment_no)) ELSE NULL END) AS university_prn,
+                batch, current_semester, division
+         FROM students WHERE user_id = $1`,
         [user.id]
       );
       roleData = s.rows[0] || {};
@@ -401,7 +410,10 @@ router.get('/me', verifyToken, async (req, res) => {
       }
     } else if (user.role === 'student') {
       const s = await pool.query(
-        `SELECT id AS student_id, roll_no, enrollment_no, batch, current_semester, division FROM students WHERE user_id = $1`,
+        `SELECT id AS student_id, roll_no, enrollment_no,
+                COALESCE(NULLIF(university_prn, ''), CASE WHEN enrollment_no ~ '^7[0-9A-Za-z]+$' THEN UPPER(TRIM(enrollment_no)) ELSE NULL END) AS university_prn,
+                batch, current_semester, division
+         FROM students WHERE user_id = $1`,
         [user.id]
       );
       extra = s.rows[0] || {};

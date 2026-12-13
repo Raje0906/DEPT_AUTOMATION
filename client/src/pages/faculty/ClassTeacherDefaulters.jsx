@@ -149,7 +149,7 @@ export default function ClassTeacherDefaulters() {
       head: [['Roll No', 'PRN', 'Student Name', 'Attendance %', 'Tier', 'Undertaking']],
       body: audits.map(a => [
         a.roll_no,
-        a.enrollment_no,
+        a.university_prn || a.enrollment_no,
         a.name,
         `${a.overall_percentage}%`,
         a.defaulter_tier,
@@ -279,7 +279,7 @@ export default function ClassTeacherDefaulters() {
             <tbody className="divide-y divide-rule">
               {audits.map(a => (
                 <tr key={a.id}>
-                  <td className="py-2.5 px-3 font-mono text-xs">{a.roll_no}<div className="text-draft">{a.enrollment_no}</div></td>
+                  <td className="py-2.5 px-3 font-mono text-xs">{a.roll_no}<div className="text-draft">{a.university_prn || a.enrollment_no}</div></td>
                   <td className="py-2.5 px-3 font-medium text-ink">{a.name}</td>
                   <td className="py-2.5 px-3 text-right font-mono font-bold text-fail">{a.overall_percentage}%</td>
                   <td className="py-2.5 px-3">
@@ -322,7 +322,7 @@ export default function ClassTeacherDefaulters() {
               {studentsOverview.map(s => (
                 <tr key={s.student_id}>
                   <td className="py-2 px-3 font-mono text-xs">{s.roll_no}</td>
-                  <td className="py-2 px-3 font-mono text-xs text-draft">{s.enrollment_no}</td>
+                  <td className="py-2 px-3 font-mono text-xs text-draft">{s.university_prn || s.enrollment_no}</td>
                   <td className="py-2 px-3 font-medium">{s.name}</td>
                   <td className="py-2 px-3 text-right font-mono text-xs">{s.attendedEffective} / {s.total}</td>
                   <td className={`py-2 px-3 text-right font-mono font-bold ${

@@ -496,7 +496,7 @@ export default function LabTracker() {
                         </td>
                         <td className="p-3 font-medium text-ink">
                           {st.name}
-                          <span className="block text-2xs text-draft font-mono">{st.enrollment_no}</span>
+                          <span className="block text-2xs text-draft font-mono">{st.university_prn || st.enrollment_no}</span>
                         </td>
                         {b.tasks.map(ts => (
                           <td key={ts.task_id} className="p-2 text-center">

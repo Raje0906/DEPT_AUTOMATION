@@ -174,7 +174,9 @@ async function getRosterForSlot({ division, labBatch = 'ALL', semester = null })
   return ttlCache.getOrSet(cacheKey, ROSTER_TTL_MS, async () => {
     const params = [normDiv];
     let sql = `
-      SELECT s.id AS student_id, s.roll_no, s.enrollment_no, s.division, s.batch,
+      SELECT s.id AS student_id, s.roll_no, s.enrollment_no,
+             COALESCE(NULLIF(s.university_prn, ''), CASE WHEN s.enrollment_no ~ '^7[0-9A-Za-z]+$' THEN UPPER(TRIM(s.enrollment_no)) ELSE NULL END) AS university_prn,
+             s.division, s.batch,
              COALESCE(NULLIF(s.lab_batch, ''), 'ALL') AS lab_batch,
              s.current_semester, s.class_year, s.mobile, u.name, u.email
       FROM students s
@@ -196,7 +198,9 @@ async function getRosterForSlot({ division, labBatch = 'ALL', semester = null })
     // Fallback: if lab_batch hasn't been assigned to students yet, return the division roster so teachers aren't blocked
     if (res.rows.length === 0 && normBatch && normBatch !== 'ALL') {
       const fallbackSql = `
-        SELECT s.id AS student_id, s.roll_no, s.enrollment_no, s.division, s.batch,
+        SELECT s.id AS student_id, s.roll_no, s.enrollment_no,
+               COALESCE(NULLIF(s.university_prn, ''), CASE WHEN s.enrollment_no ~ '^7[0-9A-Za-z]+$' THEN UPPER(TRIM(s.enrollment_no)) ELSE NULL END) AS university_prn,
+               s.division, s.batch,
                COALESCE(NULLIF(s.lab_batch, ''), 'UNASSIGNED') AS lab_batch,
                s.current_semester, s.class_year, s.mobile, u.name, u.email
         FROM students s
@@ -657,6 +661,7 @@ async function importMonthlyAttendanceExcel({ buffer, academicYear = '2026-27', 
   const byRoll = new Map();
   for (const s of students) {
     if (s.enrollment_no) byEnrollment.set(String(s.enrollment_no).trim().toUpperCase(), s);
+    if (s.university_prn) byEnrollment.set(String(s.university_prn).trim().toUpperCase(), s);
     if (s.roll_no) byRoll.set(String(s.roll_no).trim().toUpperCase(), s);
   }
 

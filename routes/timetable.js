@@ -242,7 +242,9 @@ router.get('/students/lab-batches', requireRole('hod', 'faculty'), async (req, r
   try {
     const division = normalizeDivisionName(req.query.division || 'TE Comp 1');
     const result = await pool.query(
-      `SELECT s.id, s.roll_no, s.enrollment_no, s.division, COALESCE(s.lab_batch, '') AS lab_batch, u.name
+      `SELECT s.id, s.roll_no, s.enrollment_no,
+              COALESCE(NULLIF(s.university_prn, ''), CASE WHEN s.enrollment_no ~ '^7[0-9A-Za-z]+$' THEN UPPER(TRIM(s.enrollment_no)) ELSE NULL END) AS university_prn,
+              s.division, COALESCE(s.lab_batch, '') AS lab_batch, u.name
        FROM students s JOIN users u ON u.id = s.user_id
        WHERE LOWER(TRIM(s.division)) = LOWER(TRIM($1))
        ORDER BY ${ROLL_NO_ORDER_SQL}, u.name ASC`,

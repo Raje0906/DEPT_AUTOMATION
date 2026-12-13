@@ -742,7 +742,7 @@ export default function MarksEntry() {
                   <tr key={st.student_id} className="hover:bg-amber-50/20 transition-colors">
                     <td className="px-4 py-3 text-gray-400 font-mono text-xs">{idx + 1}</td>
                     <td className="px-4 py-3 font-mono font-bold text-gray-900">{st.roll_no}</td>
-                    <td className="px-4 py-3 font-mono text-xs text-gray-500">{st.enrollment_no}</td>
+                    <td className="px-4 py-3 font-mono text-xs text-gray-500">{st.university_prn || st.enrollment_no}</td>
                     <td className="px-4 py-3 font-semibold text-gray-900">{st.name}</td>
 
                     {/* Attendance (Max 5) */}
@@ -856,7 +856,7 @@ export default function MarksEntry() {
                   <tr key={st.student_id} className="hover:bg-gray-50/75 transition-colors">
                     <td className="px-4 py-3 text-gray-400 font-mono text-xs">{idx + 1}</td>
                     <td className="px-4 py-3 font-mono font-bold text-gray-900">{st.roll_no}</td>
-                    <td className="px-4 py-3 font-mono text-xs text-gray-500">{st.enrollment_no}</td>
+                    <td className="px-4 py-3 font-mono text-xs text-gray-500">{st.university_prn || st.enrollment_no}</td>
                     <td className="px-4 py-3 font-semibold text-gray-900">{st.name}</td>
 
                     {/* Marks Input */}

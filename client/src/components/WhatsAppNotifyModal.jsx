@@ -290,7 +290,7 @@ export default function WhatsAppNotifyModal({ isOpen, onClose }) {
               </option>
               {students.map((st) => (
                 <option key={st.enrollment_no} value={st.enrollment_no}>
-                  {st.enrollment_no} — {st.name} ({st.mobile || 'No Mobile'})
+                  {st.university_prn || st.enrollment_no} — {st.name} ({st.mobile || 'No Mobile'})
                 </option>
               ))}
               {students.length === 0 && (

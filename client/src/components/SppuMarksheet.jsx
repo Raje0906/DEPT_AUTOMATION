@@ -20,7 +20,7 @@ export default function SppuMarksheet({ student, subjects = [], semester = 5, ac
   // Format seat number: e.g. T400320531 or derived from roll_no
   const roll = student?.roll_no || '001';
   const seatNo = student?.seat_no || `T40032${String(roll).padStart(4, '0')}`;
-  const prn = student?.enrollment_no || '72313148B';
+  const prn = student?.university_prn || student?.enrollment_no || '72313148B';
   const studentName = (student?.name || 'STUDENT NAME').toUpperCase();
   const motherName = student?.mother_name || 'RASHMI';
 

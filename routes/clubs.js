@@ -112,7 +112,9 @@ router.get('/student-lookup', verifyToken, async (req, res) => {
     const result = await pool.query(`
       SELECT 
         s.id,
-        s.enrollment_no AS prn,
+        COALESCE(NULLIF(s.university_prn, ''), s.enrollment_no) AS prn,
+        s.university_prn,
+        s.enrollment_no,
         s.roll_no,
         s.division,
         s.class_year,
@@ -125,6 +127,7 @@ router.get('/student-lookup', verifyToken, async (req, res) => {
         SELECT prn, mobile FROM seminar_group_members WHERE mobile IS NOT NULL AND mobile != '' GROUP BY prn, mobile
       ) sgm ON (
         UPPER(TRIM(sgm.prn)) = UPPER(TRIM(s.enrollment_no)) 
+        OR UPPER(TRIM(sgm.prn)) = UPPER(TRIM(COALESCE(s.university_prn, '')))
         OR UPPER(TRIM(sgm.prn)) = UPPER(TRIM(s.roll_no))
       )
       LEFT JOIN (
@@ -133,11 +136,13 @@ router.get('/student-lookup', verifyToken, async (req, res) => {
         UPPER(TRIM(pgm.student_name)) = UPPER(TRIM(u.name))
       )
       WHERE 
-        UPPER(TRIM(s.enrollment_no)) ILIKE $1
+        UPPER(TRIM(COALESCE(s.university_prn, ''))) ILIKE $1
+        OR UPPER(TRIM(s.enrollment_no)) ILIKE $1
         OR UPPER(TRIM(s.roll_no)) = $2
         OR u.name ILIKE $3
       ORDER BY 
-        CASE WHEN UPPER(TRIM(s.enrollment_no)) = UPPER($4) THEN 1 
+        CASE WHEN UPPER(TRIM(COALESCE(s.university_prn, ''))) = UPPER($4) THEN 1
+             WHEN UPPER(TRIM(s.enrollment_no)) = UPPER($4) THEN 1 
              WHEN UPPER(TRIM(s.roll_no)) = UPPER($4) THEN 2 
              ELSE 3 END,
         u.name ASC
@@ -866,10 +871,12 @@ router.get('/:id/members', verifyToken, async (req, res) => {
     const academicYear = req.query.academicYear || '2026-27';
 
     const result = await pool.query(`
-      SELECT cm.*, COALESCE(cm.prn, s.enrollment_no, cm.roll_no) AS prn, s.roll_no AS student_roll_no, s.enrollment_no
+      SELECT cm.*, COALESCE(NULLIF(s.university_prn, ''), cm.prn, s.enrollment_no, cm.roll_no) AS prn,
+             s.university_prn, s.roll_no AS student_roll_no, s.enrollment_no
       FROM club_members cm
       LEFT JOIN students s ON (
         s.id = cm.student_id
+        OR (cm.prn IS NOT NULL AND cm.prn != '' AND LOWER(TRIM(COALESCE(s.university_prn, ''))) = LOWER(TRIM(cm.prn)))
         OR (cm.prn IS NOT NULL AND cm.prn != '' AND LOWER(TRIM(s.enrollment_no)) = LOWER(TRIM(cm.prn)))
         OR (cm.prn IS NOT NULL AND cm.prn != '' AND LOWER(TRIM(s.roll_no)) = LOWER(TRIM(cm.prn)))
       )
@@ -911,10 +918,12 @@ router.post('/:id/members', verifyToken, async (req, res) => {
 
     if (searchPrn) {
       const stRes = await pool.query(
-        `SELECT s.id, s.division, s.class_year, s.roll_no, s.enrollment_no, u.name as user_name
+        `SELECT s.id, s.division, s.class_year, s.roll_no, s.enrollment_no, s.university_prn, u.name as user_name
          FROM students s
          LEFT JOIN users u ON u.id = s.user_id
-         WHERE LOWER(TRIM(s.enrollment_no)) = LOWER($1) OR LOWER(TRIM(s.roll_no)) = LOWER($1)`,
+         WHERE LOWER(TRIM(COALESCE(s.university_prn, ''))) = LOWER($1)
+            OR LOWER(TRIM(s.enrollment_no)) = LOWER($1)
+            OR LOWER(TRIM(s.roll_no)) = LOWER($1)`,
         [searchPrn.trim()]
       );
 
@@ -1038,7 +1047,9 @@ router.get('/:id/office-bearers', verifyToken, async (req, res) => {
              u.name AS student_name,
              u.email AS student_email,
              s.roll_no,
-             s.enrollment_no AS prn,
+             COALESCE(NULLIF(s.university_prn, ''), s.enrollment_no) AS prn,
+             s.university_prn,
+             s.enrollment_no,
              s.division,
              s.class_year,
              s.mobile,
@@ -1481,7 +1492,7 @@ router.get('/:id/event-approvals', verifyToken, async (req, res) => {
     const result = await pool.query(`
       SELECT ce.*, c.name AS club_name, c.code AS club_code,
              u.name AS submitted_by_name, u.email AS submitted_by_email,
-             s.roll_no AS submitted_by_roll_no, s.enrollment_no AS submitted_by_prn,
+             s.roll_no AS submitted_by_roll_no, COALESCE(NULLIF(s.university_prn, ''), s.enrollment_no) AS submitted_by_prn,
              s.division AS submitted_by_division
       FROM club_events ce
       JOIN clubs c ON c.id = ce.club_id

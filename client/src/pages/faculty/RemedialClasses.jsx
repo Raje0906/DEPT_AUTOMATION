@@ -467,7 +467,7 @@ export default function RemedialClasses() {
                         {s.name}
                       </td>
                       <td className="py-2 px-4 font-mono text-gray-500">
-                        {s.enrollment_no}
+                        {s.university_prn || s.enrollment_no}
                       </td>
                       <td className="py-2 px-4 text-center font-mono font-bold">
                         {s.isAbsent ? (
