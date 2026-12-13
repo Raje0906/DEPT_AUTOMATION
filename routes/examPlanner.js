@@ -303,9 +303,15 @@ router.get('/plans', async (req, res) => {
     if (isStudent && req.user.student_id && plans.length > 0) {
       const planIds = plans.map((p) => p.id);
       const seatsRes = await pool.query(
-        `SELECT plan_id, room_no, bench_row, bench_col, seat_position, seat_label, roll_no, division
-         FROM exam_seating_allocations
-         WHERE student_id = $1 AND plan_id = ANY($2)`,
+        `WITH numbered AS (
+           SELECT plan_id, room_no, student_id, bench_row, bench_col, seat_position, seat_label, roll_no, division,
+                  ROW_NUMBER() OVER (PARTITION BY plan_id, room_no ORDER BY bench_row ASC, bench_col ASC, seat_position ASC)::int AS seat_number
+           FROM exam_seating_allocations
+           WHERE plan_id = ANY($2)
+         )
+         SELECT plan_id, room_no, bench_row, bench_col, seat_position, seat_label, seat_number, roll_no, division
+         FROM numbered
+         WHERE student_id = $1`,
         [req.user.student_id, planIds]
       );
       const seatByPlan = new Map(seatsRes.rows.map((r) => [r.plan_id, r]));

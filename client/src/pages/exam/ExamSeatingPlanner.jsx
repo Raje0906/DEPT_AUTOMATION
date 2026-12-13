@@ -494,14 +494,24 @@ export default function ExamSeatingPlanner() {
     }
   };
 
+  const seatNumberById = useMemo(() => {
+    const map = {};
+    const countByRoom = {};
+    for (const s of planDetail?.seating || []) {
+      const rm = s.room_no || '';
+      countByRoom[rm] = (countByRoom[rm] || 0) + 1;
+      const raw = String(s.seat_label || '').trim();
+      map[s.id] = /^\d+$/.test(raw) ? raw : String(countByRoom[rm]);
+    }
+    return map;
+  }, [planDetail]);
+
   const exportSeatingCsv = () => {
     if (!planDetail?.seating?.length) return;
-    const headers = ['Room', 'Seat', 'Row', 'Col', 'Roll No', 'PRN', 'Student Name', 'Year', 'Semester'];
+    const headers = ['Room', 'Seat No', 'Roll No', 'PRN', 'Student Name', 'Year', 'Semester'];
     const rows = planDetail.seating.map((s) => [
       s.room_no,
-      s.seat_label,
-      s.bench_row,
-      s.bench_col,
+      seatNumberById[s.id] || s.seat_label,
       s.roll_no,
       s.enrollment_no || '',
       `"${String(s.student_name || '').replace(/"/g, '""')}"`,
@@ -581,10 +591,10 @@ export default function ExamSeatingPlanner() {
                 {p.my_seat ? (
                   <div className="p-3.5 rounded-lg bg-emerald-50 border border-emerald-200 space-y-1">
                     <div className="text-xs font-bold text-emerald-900">
-                      Room {p.my_seat.room_no} · Seat {p.my_seat.seat_label}
+                      Room {p.my_seat.room_no} · Seat {p.my_seat.seat_number || (/^\d+$/.test(String(p.my_seat.seat_label || '').trim()) ? p.my_seat.seat_label : '—')}
                     </div>
                     <div className="text-[11px] text-emerald-800">
-                      Bench Row {p.my_seat.bench_row}, Column {p.my_seat.bench_col} · Roll No: {p.my_seat.roll_no} ({getYearGroup(p.my_seat.division, p.my_seat.semester)})
+                      Roll No: {p.my_seat.roll_no} · Year: {getYearGroup(p.my_seat.division, p.my_seat.semester)}
                     </div>
                   </div>
                 ) : (
@@ -734,7 +744,7 @@ export default function ExamSeatingPlanner() {
                   <table className="min-w-full text-xs">
                     <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase text-[10px] font-bold">
                       <tr>
-                        <th className="px-4 py-2.5 text-left">Seat</th>
+                        <th className="px-4 py-2.5 text-left">Seat No</th>
                         <th className="px-4 py-2.5 text-left">Roll No</th>
                         <th className="px-4 py-2.5 text-left">PRN</th>
                         <th className="px-4 py-2.5 text-left">Student Name</th>
@@ -752,7 +762,7 @@ export default function ExamSeatingPlanner() {
                       ) : (
                         activeRoomSeats.map((seat) => (
                           <tr key={seat.id} className="hover:bg-slate-50/70">
-                            <td className="px-4 py-2.5 font-mono font-bold text-[var(--navy)]">{seat.seat_label}</td>
+                            <td className="px-4 py-2.5 font-mono font-bold text-[var(--navy)]">{seatNumberById[seat.id] || seat.seat_label}</td>
                             <td className="px-4 py-2.5 font-mono font-semibold text-slate-900">{seat.roll_no}</td>
                             <td className="px-4 py-2.5 font-mono text-slate-500">{seat.enrollment_no || '—'}</td>
                             <td className="px-4 py-2.5 font-medium text-slate-900">{seat.student_name}</td>
@@ -1351,7 +1361,7 @@ export default function ExamSeatingPlanner() {
                 <table className="min-w-full text-xs">
                   <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase text-[10px] font-bold">
                     <tr>
-                      <th className="px-4 py-2.5 text-left">Seat</th>
+                      <th className="px-4 py-2.5 text-left">Seat No</th>
                       <th className="px-4 py-2.5 text-left">Roll No</th>
                       <th className="px-4 py-2.5 text-left">PRN</th>
                       <th className="px-4 py-2.5 text-left">Student Name</th>
@@ -1369,7 +1379,7 @@ export default function ExamSeatingPlanner() {
                     ) : (
                       activeRoomSeats.map((seat) => (
                         <tr key={seat.id} className="hover:bg-slate-50/70">
-                          <td className="px-4 py-2.5 font-mono font-bold text-[var(--navy)]">{seat.seat_label}</td>
+                          <td className="px-4 py-2.5 font-mono font-bold text-[var(--navy)]">{seatNumberById[seat.id] || seat.seat_label}</td>
                           <td className="px-4 py-2.5 font-mono font-semibold text-slate-900">{seat.roll_no}</td>
                           <td className="px-4 py-2.5 font-mono text-slate-500">{seat.enrollment_no || '—'}</td>
                           <td className="px-4 py-2.5 font-medium text-slate-900">{seat.student_name}</td>

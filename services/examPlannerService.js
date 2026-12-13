@@ -203,8 +203,7 @@ function generateSeatingChart(students, rooms) {
           benchCohorts.push(chosen.key);
           gridLastCohort.set(`${r}:${c}`, chosen.key);
 
-          const seatSuffix = seatsPerBench === 1 ? '' : `-${String.fromCharCode(64 + pos)}`;
-          const seatLabel = `R${r}-C${c}${seatSuffix}`;
+          const seatLabel = String(seatedInRoom + 1);
 
           allocations.push({
             room_no: roomNo,
