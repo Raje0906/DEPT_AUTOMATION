@@ -123,7 +123,7 @@ router.get('/meta', requireExamCoordinator, async (req, res) => {
       pool.query(
         `SELECT division, current_semester AS semester, COUNT(*)::int AS student_count
          FROM students
-         WHERE division IS NOT NULL AND TRIM(division) ~* '^(SE|TE|BE)\\b'
+         WHERE division IS NOT NULL AND UPPER(TRIM(division)) ~ '^(SE|TE|BE)(\\s|[0-9]|$)'
          GROUP BY division, current_semester
          ORDER BY current_semester ASC, division ASC`
       ),

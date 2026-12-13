@@ -28,6 +28,9 @@ const YEAR_GROUPS = [
   { key: 'BE', label: 'BE (Final Year)' },
 ];
 
+const CTRL_CLS =
+  'w-full min-w-0 rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs text-slate-900 leading-normal focus:outline-none focus:border-[var(--navy)] focus:ring-1 focus:ring-[var(--navy)]';
+
 function getYearGroup(division, semester) {
   const d = String(division || '').trim().toUpperCase();
   if (d.startsWith('SE')) return 'SE';
@@ -766,7 +769,7 @@ export default function ExamSeatingPlanner() {
                 required
                 value={form.title}
                 onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
-                className="input-field h-9 text-xs"
+                className={CTRL_CLS}
               />
             </div>
             <div>
@@ -774,7 +777,7 @@ export default function ExamSeatingPlanner() {
               <select
                 value={form.exam_type}
                 onChange={(e) => handleExamTypeChange(e.target.value)}
-                className="input-field h-9 text-xs"
+                className={CTRL_CLS}
               >
                 {EXAM_TYPES.map((t) => (
                   <option key={t.key} value={t.key}>{t.label}</option>
@@ -788,7 +791,7 @@ export default function ExamSeatingPlanner() {
                 required
                 value={form.exam_date}
                 onChange={(e) => setForm((f) => ({ ...f, exam_date: e.target.value }))}
-                className="input-field h-9 text-xs"
+                className={CTRL_CLS}
               />
             </div>
             <div className="grid grid-cols-2 gap-2">
@@ -799,7 +802,7 @@ export default function ExamSeatingPlanner() {
                   required
                   value={form.start_time}
                   onChange={(e) => setForm((f) => ({ ...f, start_time: e.target.value }))}
-                  className="input-field h-9 text-xs"
+                  className={CTRL_CLS}
                 />
               </div>
               <div>
@@ -809,7 +812,7 @@ export default function ExamSeatingPlanner() {
                   required
                   value={form.end_time}
                   onChange={(e) => setForm((f) => ({ ...f, end_time: e.target.value }))}
-                  className="input-field h-9 text-xs"
+                  className={CTRL_CLS}
                 />
               </div>
             </div>
@@ -876,7 +879,7 @@ export default function ExamSeatingPlanner() {
             {form.rooms.length > 0 && (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
                 {form.rooms.map((rm) => (
-                  <div key={rm.room_no} className="p-3 rounded-lg border border-slate-200 bg-slate-50/70 space-y-2">
+                  <div key={rm.room_no} className="min-w-0 p-3 rounded-lg border border-slate-200 bg-slate-50/70 space-y-2">
                     <div className="flex items-center justify-between text-xs font-bold text-slate-800">
                       <span>Room {rm.room_no}</span>
                       <span className="text-emerald-700 font-mono">
@@ -884,36 +887,36 @@ export default function ExamSeatingPlanner() {
                       </span>
                     </div>
                     <div className="grid grid-cols-3 gap-2 text-[11px]">
-                      <div>
-                        <span className="text-slate-500 block">Rows</span>
+                      <div className="min-w-0">
+                        <span className="text-slate-500 block mb-1">Rows</span>
                         <input
                           type="number"
                           min={1}
                           max={20}
                           value={rm.rows}
                           onChange={(e) => updateRoomConfig(rm.room_no, 'rows', e.target.value)}
-                          className="input-field h-7 text-xs px-2"
+                          className={CTRL_CLS}
                         />
                       </div>
-                      <div>
-                        <span className="text-slate-500 block">Cols</span>
+                      <div className="min-w-0">
+                        <span className="text-slate-500 block mb-1">Cols</span>
                         <input
                           type="number"
                           min={1}
                           max={15}
                           value={rm.cols}
                           onChange={(e) => updateRoomConfig(rm.room_no, 'cols', e.target.value)}
-                          className="input-field h-7 text-xs px-2"
+                          className={CTRL_CLS}
                         />
                       </div>
-                      <div>
-                        <span className="text-slate-500 block">Seats/Bench</span>
+                      <div className="min-w-0">
+                        <span className="text-slate-500 block mb-1">Seats / Bench</span>
                         <select
-                          value={rm.seats_per_bench}
+                          value={Number(rm.seats_per_bench) || 1}
                           onChange={(e) => updateRoomConfig(rm.room_no, 'seats_per_bench', e.target.value)}
-                          className="input-field h-7 text-xs px-1"
+                          className={CTRL_CLS}
                         >
-                          <option value={1}>1</option>
+                          <option value={1}>1 (1 / bench)</option>
                           <option value={2}>2 (Alt)</option>
                         </select>
                       </div>
@@ -949,7 +952,7 @@ export default function ExamSeatingPlanner() {
                     type="button"
                     onClick={handleAutoFillFreeTeachers}
                     disabled={loadingFree || freeMeta.free_faculty.length === 0}
-                    className="h-7 px-3 text-[11px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100 rounded-lg disabled:opacity-50"
+                    className="h-8 px-3 text-[11px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100 rounded-lg disabled:opacity-50"
                   >
                     Auto-Fill Free Teachers
                   </button>
@@ -957,7 +960,7 @@ export default function ExamSeatingPlanner() {
                     <button
                       type="button"
                       onClick={() => setShowBusyDrawer((v) => !v)}
-                      className="h-7 px-3 text-[11px] font-semibold bg-amber-50 text-amber-900 border border-amber-200 hover:bg-amber-100 rounded-lg"
+                      className="h-8 px-3 text-[11px] font-semibold bg-amber-50 text-amber-900 border border-amber-200 hover:bg-amber-100 rounded-lg"
                     >
                       {showBusyDrawer ? 'Hide Busy Teachers' : `View Busy (${freeMeta.busy_faculty.length})`}
                     </button>
@@ -965,11 +968,11 @@ export default function ExamSeatingPlanner() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 {form.rooms.map((rm) => {
                   const perRoom = Math.max(1, Number(form.invigilators_per_room) || 1);
                   return (
-                    <div key={rm.room_no} className="p-3 rounded-lg border border-slate-200 bg-white space-y-2">
+                    <div key={rm.room_no} className="min-w-0 p-3.5 rounded-lg border border-slate-200 bg-slate-50/50 space-y-2">
                       <div className="text-xs font-bold text-[var(--navy)]">Room {rm.room_no} Invigilator</div>
                       {Array.from({ length: perRoom }).map((_, slotIdx) => {
                         const slotKey = `${rm.room_no}__${slotIdx}`;
@@ -980,7 +983,7 @@ export default function ExamSeatingPlanner() {
                             .map(([, v]) => String(v))
                         );
                         return (
-                          <div key={slotKey} className="space-y-1">
+                          <div key={slotKey} className="min-w-0 space-y-1">
                             {perRoom > 1 && (
                               <span className="text-[10px] font-semibold uppercase text-slate-500">
                                 {slotIdx === 0 ? 'Chief Invigilator' : `Invigilator ${slotIdx + 1}`}
@@ -994,7 +997,7 @@ export default function ExamSeatingPlanner() {
                                   [slotKey]: e.target.value,
                                 }))
                               }
-                              className="input-field h-8 text-xs w-full"
+                              className={CTRL_CLS}
                             >
                               <option value="">Auto-assign remaining free teacher</option>
                               {freeMeta.free_faculty.map((f) => {
@@ -1042,13 +1045,13 @@ export default function ExamSeatingPlanner() {
           )}
 
           <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-100">
-            <div className="flex items-center gap-4 text-xs">
+            <div className="flex flex-wrap items-center gap-4 text-xs">
               <label className="flex items-center gap-2">
-                <span className="font-semibold text-slate-700">Invigilators / Room:</span>
+                <span className="font-semibold text-slate-700 shrink-0">Invigilators / Room:</span>
                 <select
                   value={form.invigilators_per_room}
                   onChange={(e) => setForm((f) => ({ ...f, invigilators_per_room: Number(e.target.value) }))}
-                  className="input-field h-8 text-xs w-16"
+                  className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:outline-none focus:border-[var(--navy)]"
                 >
                   <option value={1}>1</option>
                   <option value={2}>2</option>
@@ -1086,7 +1089,7 @@ export default function ExamSeatingPlanner() {
                 setSelectedPlanId(id);
                 loadPlanDetail(id);
               }}
-              className="input-field h-9 text-xs font-semibold min-w-[260px]"
+              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900 min-w-[260px] max-w-full focus:outline-none focus:border-[var(--navy)]"
             >
               {plans.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -1223,6 +1226,24 @@ export default function ExamSeatingPlanner() {
                 />
               </div>
 
+              {/* Assigned Invigilator(s) for Active Room */}
+              {(() => {
+                const roomDuties = (planDetail.invigilation_duties || []).filter((d) => d.room_no === activeRoom);
+                return roomDuties.length > 0 ? (
+                  <div className="flex flex-wrap items-center gap-2 p-2.5 rounded-lg bg-blue-50/70 border border-blue-200 text-xs">
+                    <span className="font-bold text-[var(--navy)]">Room {activeRoom} Invigilator:</span>
+                    {roomDuties.map((d) => (
+                      <span
+                        key={d.id || d.faculty_id}
+                        className="px-2.5 py-0.5 rounded bg-white border border-blue-200 font-semibold text-slate-900"
+                      >
+                        {d.faculty_name} ({d.employee_id}) · {String(d.duty_role || 'INVIGILATOR').replace('_', ' ')}
+                      </span>
+                    ))}
+                  </div>
+                ) : null;
+              })()}
+
               {/* Division Color Legend */}
               <div className="flex flex-wrap items-center gap-2 text-[11px]">
                 <span className="font-semibold text-slate-500">Division Legend:</span>
@@ -1316,7 +1337,7 @@ export default function ExamSeatingPlanner() {
 
               {editingRoster ? (
                 <div className="bg-white border border-[var(--rule)] rounded-xl p-4 shadow-2xs space-y-3">
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                     {rosterEdits.map((row, idx) => {
                       const takenElsewhere = new Set(
                         rosterEdits
@@ -1325,9 +1346,9 @@ export default function ExamSeatingPlanner() {
                           .filter(Boolean)
                       );
                       return (
-                        <div key={`${row.room_no}-${idx}`} className="p-3 rounded-lg border border-slate-200 bg-slate-50/70 space-y-2">
-                          <div className="flex items-center justify-between text-xs font-bold text-[var(--navy)]">
-                            <span>Room {row.room_no}</span>
+                        <div key={`${row.room_no}-${idx}`} className="min-w-0 p-3.5 rounded-lg border border-slate-200 bg-slate-50/70 space-y-2">
+                          <div className="flex items-center justify-between gap-2 text-xs font-bold text-[var(--navy)]">
+                            <span className="shrink-0">Room {row.room_no}</span>
                             <select
                               value={row.duty_role}
                               onChange={(e) =>
@@ -1335,7 +1356,7 @@ export default function ExamSeatingPlanner() {
                                   prev.map((item, i) => (i === idx ? { ...item, duty_role: e.target.value } : item))
                                 )
                               }
-                              className="input-field h-6 text-[10px] px-1.5"
+                              className="rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-semibold text-slate-800 focus:outline-none focus:border-[var(--navy)]"
                             >
                               <option value="INVIGILATOR">INVIGILATOR</option>
                               <option value="CHIEF_INVIGILATOR">CHIEF INVIGILATOR</option>
@@ -1348,7 +1369,7 @@ export default function ExamSeatingPlanner() {
                                 prev.map((item, i) => (i === idx ? { ...item, faculty_id: e.target.value } : item))
                               )
                             }
-                            className="input-field h-8 text-xs w-full bg-white"
+                            className={CTRL_CLS}
                           >
                             <option value="">Select free teacher…</option>
                             {rosterFreeMeta.free_faculty.map((f) => {
