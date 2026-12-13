@@ -29,7 +29,7 @@ const YEAR_GROUPS = [
 ];
 
 const CTRL_CLS =
-  'w-full min-w-0 rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs text-slate-900 leading-normal focus:outline-none focus:border-[var(--navy)] focus:ring-1 focus:ring-[var(--navy)]';
+  'w-full min-w-0 h-10 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-900 leading-normal focus:outline-none focus:border-[var(--navy)] focus:ring-1 focus:ring-[var(--navy)]';
 
 function getYearGroup(division, semester) {
   const d = String(division || '').trim().toUpperCase();
