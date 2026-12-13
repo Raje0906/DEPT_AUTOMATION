@@ -69,6 +69,7 @@ export default function ExamSeatingPlanner() {
 
   // Free teachers state for coordinator (create form + roster editor)
   const [freeMeta, setFreeMeta] = useState({ free_faculty: [], busy_faculty: [] });
+  const [roomAvailabilityMap, setRoomAvailabilityMap] = useState({});
   const [loadingFree, setLoadingFree] = useState(false);
   const [manualAssignments, setManualAssignments] = useState({});
   const [showBusyDrawer, setShowBusyDrawer] = useState(false);
@@ -113,22 +114,30 @@ export default function ExamSeatingPlanner() {
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [plansRes, metaRes] = await Promise.all([
+      const [plansRes, metaRes, bookingRes] = await Promise.all([
         api.get('/exam-planner/plans'),
-        canManageExamPlan ? api.get('/exam-planner/meta') : Promise.resolve({ data: { divisions: [], rooms: [], faculty: [] } }),
+        canManageExamPlan ? api.get('/exam-planner/meta') : Promise.resolve({ data: { years: [], divisions: [], rooms: [], faculty: [] } }),
+        canManageExamPlan ? api.get('/bookings/resources').catch(() => ({ data: { resources: [] } })) : Promise.resolve({ data: { resources: [] } }),
       ]);
 
       const fetchedPlans = plansRes.data.plans || [];
       setPlans(fetchedPlans);
       if (canManageExamPlan) {
-        setMeta(metaRes.data);
+        const bookingRooms = (bookingRes.data.resources || []).filter(
+          (r) => r.category === 'CLASSROOM' || r.category === 'LAB'
+        );
+        const combinedRooms = bookingRooms.length > 0 ? bookingRooms : (metaRes.data.rooms || []);
+        setMeta({
+          ...metaRes.data,
+          rooms: combinedRooms,
+        });
         setForm((prev) => {
           if (prev.rooms.length > 0) return prev;
           const years = metaRes.data.years || [];
           const hasTe = years.some((y) => y.year === 'TE') || (metaRes.data.divisions || []).some((d) => getYearGroup(d.division, d.semester) === 'TE');
           const defaultYear = hasTe ? 'TE' : (years[0]?.year || 'SE');
           setSelectedYear(defaultYear);
-          const classrooms = (metaRes.data.rooms || []).filter((r) => r.category === 'CLASSROOM').slice(0, 3);
+          const classrooms = combinedRooms.filter((r) => r.category === 'CLASSROOM').slice(0, 3);
           const defaultRooms = classrooms.map((r) => ({
             room_no: r.code,
             rows: 5,
@@ -162,26 +171,34 @@ export default function ExamSeatingPlanner() {
     loadAll();
   }, [loadAll]);
 
-  // Fetch free teachers dynamically when builder date/time changes
+  // Fetch free teachers & Room & Lab Bookings availability dynamically when builder date/time changes
   useEffect(() => {
     if (!canManageExamPlan || !showBuilder || !form.exam_date || !form.start_time || !form.end_time) return;
     if (form.start_time >= form.end_time) return;
     let active = true;
     setLoadingFree(true);
-    api
-      .get('/exam-planner/free-faculty', {
+    Promise.all([
+      api.get('/exam-planner/free-faculty', {
         params: {
           exam_date: form.exam_date,
           start_time: form.start_time,
           end_time: form.end_time,
         },
-      })
-      .then((res) => {
+      }),
+      api.get('/bookings/availability', {
+        params: {
+          date: form.exam_date,
+          start_time: form.start_time,
+          end_time: form.end_time,
+        },
+      }).catch(() => ({ data: { availability: [] } })),
+    ])
+      .then(([facRes, availRes]) => {
         if (!active) return;
-        const freeList = res.data.free_faculty || [];
+        const freeList = facRes.data.free_faculty || [];
         setFreeMeta({
           free_faculty: freeList,
-          busy_faculty: res.data.busy_faculty || [],
+          busy_faculty: facRes.data.busy_faculty || [],
         });
         const freeIds = new Set(freeList.map((f) => String(f.id)));
         setManualAssignments((prev) => {
@@ -191,6 +208,23 @@ export default function ExamSeatingPlanner() {
           }
           return next;
         });
+
+        const availList = availRes.data.availability || [];
+        const availByCode = {};
+        const bookedCodes = new Set();
+        for (const item of availList) {
+          availByCode[item.code] = item;
+          if (item.availability_status === 'BOOKED') {
+            bookedCodes.add(item.code);
+          }
+        }
+        setRoomAvailabilityMap(availByCode);
+        if (bookedCodes.size > 0) {
+          setForm((prev) => ({
+            ...prev,
+            rooms: prev.rooms.filter((rm) => !bookedCodes.has(rm.room_no)),
+          }));
+        }
       })
       .catch(() => {
         if (active) setFreeMeta({ free_faculty: [], busy_faculty: [] });
@@ -865,28 +899,36 @@ export default function ExamSeatingPlanner() {
             </div>
           </div>
 
-          {/* Rooms Configurator */}
+          {/* Rooms Configurator (Fetched from Room & Lab Bookings) */}
           <div>
             <label className="block text-[11px] font-bold uppercase text-slate-500 mb-2">
               {form.exam_type === 'PRACTICAL'
-                ? '2. Select Practical Exam Labs & Bench Layout'
-                : '2. Select Examination Classrooms & Bench Layout'}
+                ? '2. Select Practical Exam Labs (from Room & Lab Bookings) & Bench Layout'
+                : '2. Select Examination Classrooms (from Room & Lab Bookings) & Bench Layout'}
             </label>
             <div className="flex flex-wrap gap-2 mb-3">
               {availableRooms.map((r) => {
                 const active = form.rooms.some((rm) => rm.room_no === r.code);
+                const availInfo = roomAvailabilityMap[r.code];
+                const isBooked = availInfo?.availability_status === 'BOOKED';
+                const conflictTitle = availInfo?.booking_conflicts?.[0]?.title;
                 return (
                   <button
                     key={r.id}
                     type="button"
+                    disabled={isBooked}
+                    title={isBooked ? `Booked in Room & Lab Bookings: ${conflictTitle || 'Unavailable'}` : `${r.name} (${r.location || ''})`}
                     onClick={() => toggleRoom(r.code)}
                     className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors ${
-                      active
+                      isBooked
+                        ? 'bg-red-50 text-red-700 border-red-200 cursor-not-allowed opacity-75'
+                        : active
                         ? 'bg-emerald-700 text-white border-emerald-700'
                         : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
                     }`}
                   >
-                    {r.code} ({r.category.replace('_', ' ')})
+                    {r.code} · {r.name || r.category.replace('_', ' ')}
+                    {isBooked ? ' (Booked)' : ''}
                   </button>
                 );
               })}

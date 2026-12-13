@@ -3,6 +3,7 @@ const pool = require('../db/pool');
 const { verifyToken, requireRole } = require('../middleware/auth');
 const {
   parseTimeToMinutes,
+  timesOverlap,
   getIsoDayOfWeek,
   findTimetableRoomClashes,
   findBookingConflicts,
@@ -74,7 +75,7 @@ router.get('/availability', async (req, res) => {
       return res.status(400).json({ error: 'date, start_time, and end_time are required.' });
     }
 
-    const [resourcesRes, bookingsRes, slotsRes] = await Promise.all([
+    const [resourcesRes, bookingsRes, slotsRes, examPlansRes] = await Promise.all([
       pool.query(`SELECT * FROM department_resources WHERE is_active = TRUE AND category <> 'HARDWARE_KIT' ORDER BY category, code`),
       pool.query(
         `SELECT rb.*, u.name AS booked_by_name
@@ -90,6 +91,13 @@ router.get('/availability', async (req, res) => {
          WHERE ts.academic_year = $1 AND ts.is_active = TRUE`,
         [academic_year]
       ),
+      pool.query(
+        `SELECT ep.id, ep.title, ep.exam_type, ep.start_time, ep.end_time, ep.rooms, u.name AS created_by_name
+         FROM exam_plans ep
+         LEFT JOIN users u ON u.id = ep.created_by
+         WHERE ep.exam_date = $1`,
+        [date]
+      ),
     ]);
 
     const availability = resourcesRes.rows.map((resource) => {
@@ -100,6 +108,32 @@ router.get('/availability', async (req, res) => {
         endTime: end_time,
         existingBookings: bookingsRes.rows,
       });
+      const examConflicts = examPlansRes.rows.filter((ep) => {
+        if (!timesOverlap(start_time, end_time, ep.start_time, ep.end_time)) return false;
+        return (ep.rooms || []).some(
+          (rm) => String(rm.room_no || rm.code || '').trim().toUpperCase() === String(resource.code || '').trim().toUpperCase()
+        );
+      });
+      const allBookingConflicts = [
+        ...bookingConflicts.map((b) => ({
+          id: b.id,
+          title: b.title,
+          purpose_type: b.purpose_type,
+          start_time: b.start_time,
+          end_time: b.end_time,
+          status: b.status,
+          booked_by_name: b.booked_by_name,
+        })),
+        ...examConflicts.map((ep) => ({
+          id: `exam-${ep.id}`,
+          title: `${ep.title} (${ep.exam_type})`,
+          purpose_type: 'EXAM',
+          start_time: ep.start_time,
+          end_time: ep.end_time,
+          status: 'CONFIRMED',
+          booked_by_name: ep.created_by_name || 'Exam Coordinator',
+        })),
+      ];
       const timetableClashes = findTimetableRoomClashes({
         resource,
         bookingDate: date,
@@ -109,21 +143,13 @@ router.get('/availability', async (req, res) => {
       });
 
       let availabilityStatus = 'AVAILABLE';
-      if (bookingConflicts.length > 0) availabilityStatus = 'BOOKED';
+      if (allBookingConflicts.length > 0) availabilityStatus = 'BOOKED';
       else if (timetableClashes.length > 0) availabilityStatus = 'TIMETABLE_OCCUPIED';
 
       return {
         ...resource,
         availability_status: availabilityStatus,
-        booking_conflicts: bookingConflicts.map((b) => ({
-          id: b.id,
-          title: b.title,
-          purpose_type: b.purpose_type,
-          start_time: b.start_time,
-          end_time: b.end_time,
-          status: b.status,
-          booked_by_name: b.booked_by_name,
-        })),
+        booking_conflicts: allBookingConflicts,
         timetable_clashes: timetableClashes.map((s) => ({
           division: s.division,
           subject_label: s.subject_label,
@@ -279,7 +305,7 @@ router.post('/', async (req, res) => {
       });
     }
 
-    const [existingBookingsRes, slotsRes] = await Promise.all([
+    const [existingBookingsRes, slotsRes, examPlansRes] = await Promise.all([
       pool.query(
         `SELECT rb.*, u.name AS booked_by_name
          FROM resource_bookings rb
@@ -294,7 +320,26 @@ router.post('/', async (req, res) => {
          WHERE ts.academic_year = $1 AND ts.is_active = TRUE`,
         [academic_year]
       ),
+      pool.query(
+        `SELECT ep.id, ep.title, ep.exam_type, ep.start_time, ep.end_time, ep.rooms
+         FROM exam_plans ep
+         WHERE ep.exam_date = $1`,
+        [booking_date]
+      ),
     ]);
+
+    const examConflicts = examPlansRes.rows.filter((ep) => {
+      if (!timesOverlap(start_time, end_time, ep.start_time, ep.end_time)) return false;
+      return (ep.rooms || []).some(
+        (rm) => String(rm.room_no || rm.code || '').trim().toUpperCase() === String(resource.code || '').trim().toUpperCase()
+      );
+    });
+    if (examConflicts.length > 0) {
+      const e = examConflicts[0];
+      return res.status(409).json({
+        error: `Exam clash: ${resource.name} is reserved for exam "${e.title}" (${e.start_time}–${e.end_time}).`,
+      });
+    }
 
     const bookingConflicts = findBookingConflicts({
       resourceId: resource.id,

@@ -1,7 +1,7 @@
 const express = require('express');
 const pool = require('../db/pool');
 const { verifyToken } = require('../middleware/auth');
-const { parseTimeToMinutes } = require('../services/bookingService');
+const { parseTimeToMinutes, timesOverlap } = require('../services/bookingService');
 const {
   generateSeatingChart,
   assignInvigilators,
@@ -475,6 +475,24 @@ router.post('/plans/generate', requireExamCoordinator, async (req, res) => {
         error: exam_type === 'PRACTICAL'
           ? `Room ${invalidRoom} is not a Computer Lab. Practical exams can only be scheduled in Labs.`
           : `Room ${invalidRoom} is not a Classroom. Theory examinations can only be scheduled in Classrooms.`,
+      });
+    }
+
+    // Check Room & Lab Bookings for any overlapping confirmed booking on that date/time
+    const bookingClashRes = await pool.query(
+      `SELECT rb.title, rb.start_time, rb.end_time, dr.code AS room_code, u.name AS booked_by_name
+       FROM resource_bookings rb
+       JOIN department_resources dr ON dr.id = rb.resource_id
+       JOIN users u ON u.id = rb.booked_by_user_id
+       WHERE dr.code = ANY($1) AND rb.booking_date = $2 AND rb.status <> 'CANCELLED'`,
+      [requestedCodes, exam_date]
+    );
+    const conflictingBooking = bookingClashRes.rows.find((b) =>
+      timesOverlap(start_time, end_time, b.start_time, b.end_time)
+    );
+    if (conflictingBooking) {
+      return res.status(409).json({
+        error: `Room ${conflictingBooking.room_code} is already booked in Room & Lab Bookings for "${conflictingBooking.title}" (${conflictingBooking.start_time}–${conflictingBooking.end_time}) by ${conflictingBooking.booked_by_name}.`,
       });
     }
 
