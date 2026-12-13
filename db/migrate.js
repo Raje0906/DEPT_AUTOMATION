@@ -1427,21 +1427,31 @@ async function runMigrations() {
 
       INSERT INTO department_resources (name, code, category, location, capacity, specs)
       VALUES
-        ('Classroom 401', '401', 'CLASSROOM', '4th Floor, Computer Dept', 75, 'Smart Board, Projector, 40 Benches'),
+        ('Classroom 303', '303', 'CLASSROOM', '3rd Floor, Computer Dept', 75, 'Projector, Whiteboard, 40 Benches'),
+        ('Classroom 305', '305', 'CLASSROOM', '3rd Floor, Computer Dept', 75, 'Projector, Whiteboard, 40 Benches'),
+        ('Classroom 403', '403', 'CLASSROOM', '4th Floor, Computer Dept', 75, 'Projector, Whiteboard, 40 Benches'),
         ('Classroom 407', '407', 'CLASSROOM', '4th Floor, Computer Dept', 75, 'Projector, Whiteboard, 40 Benches'),
-        ('Classroom 408', '408', 'CLASSROOM', '4th Floor, Computer Dept', 75, 'Projector, Whiteboard, 40 Benches'),
-        ('Classroom 502', '502', 'CLASSROOM', '5th Floor, Computer Dept', 75, 'Projector, Audio System, 40 Benches'),
         ('Classroom 503', '503', 'CLASSROOM', '5th Floor, Computer Dept', 75, 'Projector, Whiteboard, 40 Benches'),
-        ('Computer Lab 504', '504', 'LAB', '5th Floor, Computer Dept', 30, '30 Linux/Windows Workstations, LAN'),
-        ('Computer Lab 517', '517', 'LAB', '5th Floor, Computer Dept', 30, '30 High-RAM Workstations, GPU Nodes'),
-        ('Computer Lab 518', '518', 'LAB', '5th Floor, Computer Dept', 30, '30 Workstations, Projector, Dual-Boot'),
-        ('BE Project & IoT Lab', 'Project Lab', 'LAB', '5th Floor, Computer Dept', 40, 'Workbenches, Soldering & Testing Stations'),
-        ('Computer Dept Seminar Hall', 'SEM-HALL-1', 'SEMINAR_HALL', '4th Floor, Main Wing', 150, '150 Seats, Dual Projectors, PA Mics, Recording'),
-        ('Auditorium Mini Hall', 'SEM-HALL-2', 'SEMINAR_HALL', '3rd Floor, Academic Block', 220, '220 Seats, Stage Lighting, Podium Audio'),
-        ('IoT Sensor & ESP32 Kit (Set A)', 'KIT-IOT-A', 'HARDWARE_KIT', 'Project Lab Store', 5, '5x ESP32, DHT11, Ultrasonic, Relay & Breadboards'),
-        ('Raspberry Pi 4 Edge AI Kit', 'KIT-RPI-4', 'HARDWARE_KIT', 'Project Lab Store', 4, '4x RPi 4 (8GB), Pi Cam, MicroSD & Power Hats'),
-        ('Portable Projector & Wireless Mic Kit', 'KIT-AV-01', 'HARDWARE_KIT', 'Department Office', 2, 'Full-HD Projector + Dual UHF Wireless Mics')
-      ON CONFLICT (code) DO NOTHING;
+        ('Classroom 504', '504', 'CLASSROOM', '5th Floor, Computer Dept', 75, 'Projector, Whiteboard, 40 Benches'),
+        ('Computer Lab 302', '302', 'LAB', '3rd Floor, Computer Dept', 30, 'Workstations, LAN, Dual-Boot'),
+        ('Computer Lab 304', '304', 'LAB', '3rd Floor, Computer Dept', 30, 'Workstations, LAN, Dual-Boot'),
+        ('Computer Lab 408', '408', 'LAB', '4th Floor, Computer Dept', 30, 'Workstations, LAN, Projector'),
+        ('Computer Lab 410', '410', 'LAB', '4th Floor, Computer Dept', 30, 'Workstations, LAN, Dual-Boot'),
+        ('Computer Lab 411', '411', 'LAB', '4th Floor, Computer Dept', 30, 'Workstations, LAN, Dual-Boot'),
+        ('Computer Lab 412', '412', 'LAB', '4th Floor, Computer Dept', 30, 'Workstations, LAN, Dual-Boot'),
+        ('Computer Lab 414', '414', 'LAB', '4th Floor, Computer Dept', 30, 'Workstations, LAN, Dual-Boot'),
+        ('Computer Lab 502', '502', 'LAB', '5th Floor, Computer Dept', 30, 'Workstations, LAN, Projector'),
+        ('Computer Dept Seminar Hall', 'SEM-HALL-1', 'SEMINAR_HALL', '4th Floor, Main Wing', 150, '150 Seats, Dual Projectors, PA Mics, Recording')
+      ON CONFLICT (code) DO UPDATE SET
+        name      = EXCLUDED.name,
+        category  = EXCLUDED.category,
+        location  = EXCLUDED.location,
+        capacity  = EXCLUDED.capacity,
+        specs     = EXCLUDED.specs,
+        is_active = TRUE;
+
+      DELETE FROM department_resources
+      WHERE code IN ('SEM-HALL-2', '401', '517', '518', 'Project Lab');
 
       CREATE TABLE IF NOT EXISTS resource_bookings (
         id                SERIAL PRIMARY KEY,
