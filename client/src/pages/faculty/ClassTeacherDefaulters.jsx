@@ -4,7 +4,7 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import api from '../../api/axios';
 import { useAuth } from '../../contexts/AuthContext';
-import { sortByRollNo } from '../../utils/offlineAttendanceQueue';
+import { sortByRollNo, formatMonthYear } from '../../utils/offlineAttendanceQueue';
 
 export default function ClassTeacherDefaulters() {
   const { user } = useAuth();
@@ -141,7 +141,8 @@ export default function ClassTeacherDefaulters() {
     doc.setFontSize(13);
     doc.text("M. E. S's Wadia College of Engineering, Pune-01", 105, 16, { align: 'center' });
     doc.setFontSize(10);
-    doc.text(`Department of Computer Engineering — Monthly Attendance Defaulter Notice (${division}, ${month})`, 105, 23, { align: 'center' });
+    const formattedMonth = formatMonthYear(month);
+    doc.text(`Department of Computer Engineering — Monthly Attendance Defaulter Notice (${division}, ${formattedMonth})`, 105, 23, { align: 'center' });
 
     autoTable(doc, {
       startY: 30,
@@ -162,7 +163,7 @@ export default function ClassTeacherDefaulters() {
     doc.setFontSize(9);
     doc.text('Class Teacher Signature', 20, finalY);
     doc.text('Head of Department (Dr. N. F. Shaikh)', 130, finalY);
-    doc.save(`Defaulter_Notice_${division.replace(/\s+/g, '_')}_${month}.pdf`);
+    doc.save(`Defaulter_Notice_${division.replace(/\s+/g, '_')}_${formatMonthYear(month)}.pdf`);
   };
 
   const counts = {
@@ -300,7 +301,7 @@ export default function ClassTeacherDefaulters() {
                 </tr>
               ))}
               {audits.length === 0 && (
-                <tr><td colSpan={7} className="py-8 text-center text-draft">No defaulters flagged for {division} ({month}). Mark daily classes or import monthly sheets, then click &quot;Run Defaulter Audit&quot;.</td></tr>
+                <tr><td colSpan={7} className="py-8 text-center text-draft">No defaulters flagged for {division} ({formatMonthYear(month)}). Mark daily classes or import monthly sheets, then click &quot;Run Defaulter Audit&quot;.</td></tr>
               )}
             </tbody>
           </table>

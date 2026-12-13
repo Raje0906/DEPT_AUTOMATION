@@ -3,7 +3,7 @@ import toast from 'react-hot-toast';
 import jsPDF from 'jspdf';
 import api from '../../api/axios';
 import { useAuth } from '../../contexts/AuthContext';
-import { cacheStudentAttendance, getCachedStudentAttendance } from '../../utils/offlineAttendanceQueue';
+import { cacheStudentAttendance, getCachedStudentAttendance, formatMonthYear } from '../../utils/offlineAttendanceQueue';
 
 function getTodayStr() {
   const now = new Date();
@@ -103,7 +103,7 @@ export default function StudentAttendance() {
     doc.line(15, 30, 195, 30);
 
     doc.setFontSize(10);
-    doc.text(`Month: ${audit.month}   |   Division: ${audit.division}   |   Tier: ${audit.defaulter_tier}`, 15, 40);
+    doc.text(`Month: ${formatMonthYear(audit.month)}   |   Division: ${audit.division}   |   Tier: ${audit.defaulter_tier}`, 15, 40);
     doc.text(`Overall Attendance: ${audit.overall_percentage}%   |   Status: ${audit.undertaking_status}`, 15, 47);
 
     const text = audit.action_plan?.undertaking_text || 'I undertake to improve my attendance above 75%.';
@@ -125,7 +125,7 @@ export default function StudentAttendance() {
     y += 18;
     doc.text('Student Signature: ____________________', 15, y);
     doc.text('Class Teacher / HOD: ____________________', 120, y);
-    doc.save(`Undertaking_${audit.month}_${summary?.student?.roll_no || 'student'}.pdf`);
+    doc.save(`Undertaking_${formatMonthYear(audit.month)}_${summary?.student?.roll_no || 'student'}.pdf`);
   };
 
   const overall = summary?.overall || { percentage: 0, attendedEffective: 0, total: 0, classesNeeded: 0, safeToMiss: 0 };
@@ -195,7 +195,7 @@ export default function StudentAttendance() {
             <div key={audit.id} className="bg-surface border border-rule p-4 rounded-sm space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="font-semibold text-sm text-ink">
-                  Month: <span className="font-mono">{audit.month}</span> · {audit.overall_percentage}% ({audit.defaulter_tier})
+                  Month: <span className="font-mono">{formatMonthYear(audit.month)}</span> · {audit.overall_percentage}% ({audit.defaulter_tier})
                 </div>
                 <div className="flex gap-2">
                   <button
