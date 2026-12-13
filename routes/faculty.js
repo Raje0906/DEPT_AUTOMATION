@@ -431,6 +431,30 @@ router.get('/dashboard', async (req, res) => {
       (a) => a.assignment_status === 'COMPLETED' || a.evaluation_status === 'SUBMITTED' || a.evaluation_status === 'LOCKED'
     ).length;
 
+    // Assigned Exam Invigilation Duties (room, date, time, divisions, student count)
+    const invigDutiesRes = await pool.query(
+      `SELECT eid.id AS duty_id, eid.plan_id, eid.room_no, eid.duty_role, eid.status AS duty_status,
+              ep.title AS exam_title, ep.exam_type, ep.exam_date, ep.start_time, ep.end_time,
+              ep.status AS plan_status, ep.academic_year,
+              dr.name AS room_name, dr.category AS room_category, dr.location AS room_location,
+              (
+                SELECT COUNT(*)::int
+                FROM exam_seating_allocations esa
+                WHERE esa.plan_id = ep.id AND esa.room_no = eid.room_no
+              ) AS room_student_count,
+              (
+                SELECT COALESCE(ARRAY_AGG(DISTINCT esa.division ORDER BY esa.division), ARRAY[]::text[])
+                FROM exam_seating_allocations esa
+                WHERE esa.plan_id = ep.id AND esa.room_no = eid.room_no
+              ) AS room_divisions
+       FROM exam_invigilation_duties eid
+       JOIN exam_plans ep ON ep.id = eid.plan_id
+       LEFT JOIN department_resources dr ON dr.code = eid.room_no
+       WHERE eid.faculty_id = $1
+       ORDER BY ep.exam_date ASC, ep.start_time ASC`,
+      [faculty.id]
+    );
+
     res.json({
       faculty,
       academicYears,
@@ -440,6 +464,7 @@ router.get('/dashboard', async (req, res) => {
       panelAssignments,
       pendingPanelEvaluations,
       completedPanelEvaluations,
+      invigilationDuties: invigDutiesRes.rows,
     });
   } catch (err) {
     console.error('[Faculty] Dashboard error:', err.message);

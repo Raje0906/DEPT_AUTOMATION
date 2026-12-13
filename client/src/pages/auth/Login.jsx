@@ -18,14 +18,14 @@ function getLoginErrorMessage(err) {
 
 export default function Login() {
   const [identifier, setIdentifier] = useState('');
-  const [password, setPassword]     = useState('');
-  const [loading, setLoading]       = useState(false);
+  const [password, setPassword] = useState('');
+  const [loading, setLoading] = useState(false);
   const [showForgot, setShowForgot] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [forgotEmail, setForgotEmail] = useState('');
-  const [forgotSent, setForgotSent]   = useState(false);
+  const [forgotSent, setForgotSent] = useState(false);
   const { login, loginDemo } = useAuth();
-  const navigate  = useNavigate();
+  const navigate = useNavigate();
 
   const handleLogin = async (e) => {
     e.preventDefault();

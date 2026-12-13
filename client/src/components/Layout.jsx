@@ -4,6 +4,7 @@ import api from '../api/axios';
 import { useAuth } from '../contexts/AuthContext';
 import { useMagazine } from '../contexts/MagazineContext';
 import { isAuthorizedFeedbackCoordinator } from '../utils/feedbackPermissions';
+import { isExamCoordinator } from '../utils/examPermissions';
 
 const Icons = {
   dashboard: (
@@ -333,6 +334,26 @@ export default function Layout({ children }) {
         }
         return group;
       });
+    }
+
+    if (!isExamCoordinator(user)) {
+      navGroups = navGroups.map(group => ({
+        ...group,
+        items: group.items.map(item =>
+          item.to === '/faculty/exam-planner'
+            ? { ...item, label: 'My Invigilation Duties' }
+            : item
+        )
+      }));
+    } else {
+      navGroups = navGroups.map(group => ({
+        ...group,
+        items: group.items.map(item =>
+          item.to === '/faculty/exam-planner'
+            ? { ...item, label: 'Exam Plan & Invigilation' }
+            : item
+        )
+      }));
     }
 
     if (isAuthorizedFeedbackCoordinator(user)) {

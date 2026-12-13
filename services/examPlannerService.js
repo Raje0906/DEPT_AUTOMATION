@@ -1,4 +1,100 @@
-const { timesOverlap, getIsoDayOfWeek } = require('./bookingService');
+const { timesOverlap, getIsoDayOfWeek, toIsoDateString } = require('./bookingService');
+
+/**
+ * Checks whether a user has Exam Plan Coordinator privileges.
+ * Strictly grants creation, invigilator selection, publishing, and deletion
+ * to HOD and Chanchal Vakte Ma'am (Ms. C. Y. Vakte, EMP: CYV).
+ */
+function isExamCoordinator(user) {
+  if (!user) return false;
+  if (user.role === 'hod' || user.is_exam_coordinator === true) return true;
+  const isMatchId = Number(user.id) === 280 || Number(user.faculty_id) === 40;
+  const isMatchEmail = typeof user.email === 'string' && user.email.toLowerCase().trim() === 'cyv@meswadiacoe.edu';
+  const isMatchEmp = typeof user.employee_id === 'string' && user.employee_id.toUpperCase().trim() === 'CYV';
+  const isMatchName = typeof user.name === 'string' && (user.name.includes('Vakte') || user.name.includes('Chanchal'));
+  return isMatchId || isMatchEmail || isMatchEmp || isMatchName;
+}
+
+/**
+ * Partitions faculty into free vs busy teachers for a specific exam date and time slot,
+ * checking both weekly timetable lectures/labs and overlapping exam invigilation duties.
+ */
+function getFreeAndBusyFaculty({
+  facultyList,
+  timetableSlots,
+  historicalCounts = {},
+  existingExamDuties = [],
+  examDate,
+  startTime,
+  endTime,
+  excludePlanId = null,
+}) {
+  const dayOfWeek = getIsoDayOfWeek(examDate);
+  const targetDateIso = toIsoDateString(examDate);
+
+  const freeFaculty = [];
+  const busyFaculty = [];
+
+  for (const fac of facultyList || []) {
+    const clashes = (timetableSlots || []).filter((slot) => {
+      if (slot.is_active === false) return false;
+      if (!dayOfWeek || Number(slot.day_of_week) !== dayOfWeek) return false;
+      const isPrimary = Number(slot.faculty_id) === Number(fac.id);
+      const isCo = Array.isArray(slot.co_faculty_ids) && slot.co_faculty_ids.map(Number).includes(Number(fac.id));
+      if (!isPrimary && !isCo) return false;
+      return timesOverlap(startTime, endTime, slot.start_time, slot.end_time);
+    });
+
+    const examClashes = (existingExamDuties || []).filter((duty) => {
+      if (excludePlanId && Number(duty.plan_id) === Number(excludePlanId)) return false;
+      if (Number(duty.faculty_id) !== Number(fac.id)) return false;
+      if (toIsoDateString(duty.exam_date) !== targetDateIso) return false;
+      return timesOverlap(startTime, endTime, duty.start_time, duty.end_time);
+    });
+
+    const dutyCount = Number(historicalCounts[fac.id] || 0);
+    if (clashes.length > 0 || examClashes.length > 0) {
+      busyFaculty.push({
+        faculty_id: fac.id,
+        name: fac.name,
+        employee_id: fac.employee_id,
+        designation: fac.designation,
+        historical_duty_count: dutyCount,
+        clashes: clashes.map((c) => ({
+          type: 'TIMETABLE',
+          division: c.division,
+          subject_label: c.subject_label,
+          start_time: c.start_time,
+          end_time: c.end_time,
+          room_no: c.room_no,
+        })),
+        exam_clashes: examClashes.map((e) => ({
+          type: 'EXAM_DUTY',
+          plan_id: e.plan_id,
+          title: e.title,
+          room_no: e.room_no,
+          start_time: e.start_time,
+          end_time: e.end_time,
+        })),
+      });
+    } else {
+      freeFaculty.push({
+        ...fac,
+        faculty_id: fac.id,
+        historical_duty_count: dutyCount,
+      });
+    }
+  }
+
+  // Balance duties: lowest historical duty count first, deterministic tie-breaker by employee_id
+  freeFaculty.sort(
+    (a, b) =>
+      a.historical_duty_count - b.historical_duty_count ||
+      String(a.employee_id || '').localeCompare(String(b.employee_id || ''))
+  );
+
+  return { freeFaculty, busyFaculty };
+}
 
 function parseRollParts(rollNo) {
   const raw = String(rollNo || '').trim();
@@ -73,7 +169,7 @@ function generateSeatingChart(students, rooms) {
   for (const room of rooms || []) {
     const rows = Math.max(1, Number(room.rows) || 5);
     const cols = Math.max(1, Number(room.cols) || 4);
-    const seatsPerBench = Math.max(1, Math.min(3, Number(room.seats_per_bench) || 2));
+    const seatsPerBench = Math.max(1, Math.min(3, Number(room.seats_per_bench) || 1));
     const roomNo = String(room.room_no || room.code || 'Room').trim();
 
     let seatedInRoom = 0;
@@ -168,92 +264,90 @@ function generateSeatingChart(students, rooms) {
 }
 
 /**
- * Assigns balanced faculty invigilation duties with zero timetable clashes.
+ * Assigns balanced faculty invigilation duties with zero timetable or exam clashes.
+ * Supports optional coordinator-picked manualInvigilators ({ room_no, faculty_id, duty_role })
+ * and auto-fills remaining slots from free teachers.
  */
 function assignInvigilators({
   rooms,
   facultyList,
   timetableSlots,
   historicalCounts = {},
+  existingExamDuties = [],
   examDate,
   startTime,
   endTime,
   invigilatorsPerRoom = 1,
+  manualInvigilators = [],
+  excludePlanId = null,
 }) {
-  const dayOfWeek = getIsoDayOfWeek(examDate);
   const perRoom = Math.max(1, Math.min(3, Number(invigilatorsPerRoom) || 1));
+  const { freeFaculty, busyFaculty } = getFreeAndBusyFaculty({
+    facultyList,
+    timetableSlots,
+    historicalCounts,
+    existingExamDuties,
+    examDate,
+    startTime,
+    endTime,
+    excludePlanId,
+  });
 
-  const eligibleFaculty = [];
-  const clashedFaculty = [];
+  const freeById = new Map(freeFaculty.map((f) => [Number(f.id), f]));
+  const usedFacultyIds = new Set();
+  const manualByRoom = new Map();
 
-  for (const fac of facultyList || []) {
-    const clashes = (timetableSlots || []).filter((slot) => {
-      if (slot.is_active === false) return false;
-      if (!dayOfWeek || Number(slot.day_of_week) !== dayOfWeek) return false;
-      const isPrimary = Number(slot.faculty_id) === Number(fac.id);
-      const isCo = Array.isArray(slot.co_faculty_ids) && slot.co_faculty_ids.map(Number).includes(Number(fac.id));
-      if (!isPrimary && !isCo) return false;
-      return timesOverlap(startTime, endTime, slot.start_time, slot.end_time);
-    });
-
-    const dutyCount = Number(historicalCounts[fac.id] || 0);
-    if (clashes.length > 0) {
-      clashedFaculty.push({
-        faculty_id: fac.id,
-        name: fac.name,
-        employee_id: fac.employee_id,
-        clashes: clashes.map((c) => ({
-          division: c.division,
-          subject_label: c.subject_label,
-          start_time: c.start_time,
-          end_time: c.end_time,
-          room_no: c.room_no,
-        })),
-      });
-    } else {
-      eligibleFaculty.push({
-        ...fac,
-        historical_duty_count: dutyCount,
-      });
-    }
+  for (const m of manualInvigilators || []) {
+    const roomKey = String(m.room_no || '').trim();
+    const fid = Number(m.faculty_id);
+    if (!roomKey || !fid || usedFacultyIds.has(fid)) continue;
+    const fac = freeById.get(fid);
+    if (!fac) continue;
+    usedFacultyIds.add(fid);
+    if (!manualByRoom.has(roomKey)) manualByRoom.set(roomKey, []);
+    manualByRoom.get(roomKey).push({ fac, dutyRole: m.duty_role });
   }
 
-  // Balance duties: lowest historical duty count first, deterministic tie-breaker by employee_id
-  eligibleFaculty.sort(
-    (a, b) =>
-      a.historical_duty_count - b.historical_duty_count ||
-      String(a.employee_id || '').localeCompare(String(b.employee_id || ''))
-  );
-
+  const remainingFree = freeFaculty.filter((f) => !usedFacultyIds.has(Number(f.id)));
   const duties = [];
   const shortfallRooms = [];
   let cursor = 0;
 
   for (const room of rooms || []) {
     const roomNo = String(room.room_no || room.code || 'Room').trim();
+    const roomManual = manualByRoom.get(roomNo) || [];
+
     for (let i = 0; i < perRoom; i += 1) {
-      if (cursor >= eligibleFaculty.length) {
+      let chosenFac = null;
+      let chosenRole = perRoom > 1 && i === 0 ? 'CHIEF_INVIGILATOR' : 'INVIGILATOR';
+
+      if (i < roomManual.length) {
+        chosenFac = roomManual[i].fac;
+        if (roomManual[i].dutyRole) chosenRole = roomManual[i].dutyRole;
+      } else if (cursor < remainingFree.length) {
+        chosenFac = remainingFree[cursor++];
+      } else {
         shortfallRooms.push(roomNo);
         break;
       }
-      const fac = eligibleFaculty[cursor++];
+
       duties.push({
         room_no: roomNo,
-        faculty_id: fac.id,
-        faculty_name: fac.name,
-        employee_id: fac.employee_id,
-        designation: fac.designation,
-        duty_role: perRoom > 1 && i === 0 ? 'CHIEF_INVIGILATOR' : 'INVIGILATOR',
+        faculty_id: chosenFac.id,
+        faculty_name: chosenFac.name,
+        employee_id: chosenFac.employee_id,
+        designation: chosenFac.designation,
+        duty_role: chosenRole,
         clash_checked: true,
-        historical_duty_count: fac.historical_duty_count,
+        historical_duty_count: chosenFac.historical_duty_count,
       });
     }
   }
 
   return {
     duties,
-    clashedFaculty,
-    eligibleRemaining: eligibleFaculty.slice(cursor).map((f) => ({
+    clashedFaculty: busyFaculty,
+    eligibleRemaining: remainingFree.slice(cursor).map((f) => ({
       faculty_id: f.id,
       name: f.name,
       employee_id: f.employee_id,
@@ -267,4 +361,6 @@ module.exports = {
   compareStudentsByRoll,
   generateSeatingChart,
   assignInvigilators,
+  getFreeAndBusyFaculty,
+  isExamCoordinator,
 };

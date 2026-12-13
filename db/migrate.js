@@ -1504,7 +1504,7 @@ async function runMigrations() {
       CREATE TABLE IF NOT EXISTS exam_plans (
         id            SERIAL PRIMARY KEY,
         title         VARCHAR(200) NOT NULL,
-        exam_type     VARCHAR(30)  NOT NULL CHECK (exam_type IN ('UT1','UT2','MOCK','INSEM','ENDSEM')),
+        exam_type     VARCHAR(30)  NOT NULL CHECK (exam_type IN ('UT1','UT2','MOCK','INSEM','ENDSEM','PRACTICAL')),
         academic_year VARCHAR(20)  NOT NULL DEFAULT '2026-27',
         exam_date     DATE         NOT NULL,
         start_time    VARCHAR(10)  NOT NULL,
@@ -1517,6 +1517,10 @@ async function runMigrations() {
         created_at    TIMESTAMPTZ  DEFAULT NOW(),
         updated_at    TIMESTAMPTZ  DEFAULT NOW()
       );
+
+      ALTER TABLE exam_plans DROP CONSTRAINT IF EXISTS exam_plans_exam_type_check;
+      ALTER TABLE exam_plans ADD CONSTRAINT exam_plans_exam_type_check
+        CHECK (exam_type IN ('UT1','UT2','MOCK','INSEM','ENDSEM','PRACTICAL'));
 
       CREATE TABLE IF NOT EXISTS exam_seating_allocations (
         id            SERIAL PRIMARY KEY,

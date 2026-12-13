@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import api from '../../api/axios';
 import { useAuth } from '../../contexts/AuthContext';
+import { isExamCoordinator } from '../../utils/examPermissions';
 import toast from 'react-hot-toast';
 
 const EXAM_TYPES = [
@@ -9,6 +10,7 @@ const EXAM_TYPES = [
   { key: 'MOCK', label: 'Mock Exam' },
   { key: 'INSEM', label: 'In-Sem Exam' },
   { key: 'ENDSEM', label: 'End-Sem Exam' },
+  { key: 'PRACTICAL', label: 'Practical Exam (Labs)' },
 ];
 
 const COHORT_COLORS = [
@@ -20,6 +22,23 @@ const COHORT_COLORS = [
   'bg-cyan-50 border-cyan-200 text-cyan-900',
 ];
 
+const YEAR_GROUPS = [
+  { key: 'SE', label: 'SE (Second Year)' },
+  { key: 'TE', label: 'TE (Third Year)' },
+  { key: 'BE', label: 'BE (Final Year)' },
+];
+
+function getYearGroup(division, semester) {
+  const d = String(division || '').trim().toUpperCase();
+  if (d.startsWith('SE')) return 'SE';
+  if (d.startsWith('TE')) return 'TE';
+  if (d.startsWith('BE')) return 'BE';
+  const sem = Number(semester);
+  if (sem <= 4) return 'SE';
+  if (sem <= 6) return 'TE';
+  return 'BE';
+}
+
 function getTodayIso() {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -28,6 +47,8 @@ function getTodayIso() {
 export default function ExamSeatingPlanner() {
   const { user } = useAuth();
   const isStaff = user?.role === 'hod' || user?.role === 'faculty';
+  const canManageExamPlan = isExamCoordinator(user);
+  const isRegularTeacher = isStaff && !canManageExamPlan;
 
   const [meta, setMeta] = useState({ divisions: [], rooms: [], faculty: [] });
   const [plans, setPlans] = useState([]);
@@ -40,8 +61,21 @@ export default function ExamSeatingPlanner() {
   const [generating, setGenerating] = useState(false);
   const [showBuilder, setShowBuilder] = useState(false);
 
+  const [selectedYear, setSelectedYear] = useState('TE');
+
+  // Free teachers state for coordinator (create form + roster editor)
+  const [freeMeta, setFreeMeta] = useState({ free_faculty: [], busy_faculty: [] });
+  const [loadingFree, setLoadingFree] = useState(false);
+  const [manualAssignments, setManualAssignments] = useState({});
+  const [showBusyDrawer, setShowBusyDrawer] = useState(false);
+
+  const [editingRoster, setEditingRoster] = useState(false);
+  const [rosterFreeMeta, setRosterFreeMeta] = useState({ free_faculty: [], busy_faculty: [] });
+  const [rosterEdits, setRosterEdits] = useState([]);
+  const [savingRoster, setSavingRoster] = useState(false);
+
   const [form, setForm] = useState({
-    title: 'TE & SE Unit Test 1 — Paper 1',
+    title: 'TE Unit Test 1 — Paper 1',
     exam_type: 'UT1',
     exam_date: getTodayIso(),
     start_time: '10:00',
@@ -58,9 +92,14 @@ export default function ExamSeatingPlanner() {
       return;
     }
     try {
+      setEditingRoster(false);
       const res = await api.get(`/exam-planner/plans/${planId}`);
       setPlanDetail(res.data);
-      const firstRoom = res.data.plan?.rooms?.[0]?.room_no || res.data.seating?.[0]?.room_no || '';
+      const firstRoom =
+        res.data.my_duty?.room_no ||
+        res.data.plan?.rooms?.[0]?.room_no ||
+        res.data.seating?.[0]?.room_no ||
+        '';
       setActiveRoom(firstRoom);
     } catch (err) {
       toast.error(err.response?.data?.error || 'Failed to load exam plan details');
@@ -72,31 +111,35 @@ export default function ExamSeatingPlanner() {
     try {
       const [plansRes, metaRes] = await Promise.all([
         api.get('/exam-planner/plans'),
-        isStaff ? api.get('/exam-planner/meta') : Promise.resolve({ data: { divisions: [], rooms: [], faculty: [] } }),
+        canManageExamPlan ? api.get('/exam-planner/meta') : Promise.resolve({ data: { divisions: [], rooms: [], faculty: [] } }),
       ]);
 
       const fetchedPlans = plansRes.data.plans || [];
       setPlans(fetchedPlans);
-      if (isStaff) {
+      if (canManageExamPlan) {
         setMeta(metaRes.data);
-        // Pre-select two contrasting cohorts & classrooms for quick demo ergonomics
         setForm((prev) => {
           if (prev.divisions.length > 0 || prev.rooms.length > 0) return prev;
           const divs = metaRes.data.divisions || [];
-          const defaultDivs = [
-            divs.find((d) => d.division === 'TE Comp 1')?.division,
-            divs.find((d) => d.division === 'SE Comp 1')?.division,
-          ].filter(Boolean);
+          const teDivs = divs
+            .filter((d) => (d.year_group || getYearGroup(d.division, d.semester)) === 'TE' && d.division.toUpperCase().startsWith('TE'))
+            .map((d) => d.division);
+          const defaultYear = teDivs.length > 0 ? 'TE' : (divs[0]?.year_group || 'SE');
+          const defaultDivs = teDivs.length > 0
+            ? teDivs
+            : divs.filter((d) => (d.year_group || getYearGroup(d.division, d.semester)) === defaultYear).map((d) => d.division);
+          setSelectedYear(defaultYear);
           const classrooms = (metaRes.data.rooms || []).filter((r) => r.category === 'CLASSROOM').slice(0, 3);
           const defaultRooms = classrooms.map((r) => ({
             room_no: r.code,
             rows: 5,
             cols: 5,
-            seats_per_bench: 2,
+            seats_per_bench: 1,
           }));
           return {
             ...prev,
-            divisions: defaultDivs.length ? defaultDivs : divs.slice(0, 2).map((d) => d.division),
+            title: `${defaultYear} Unit Test 1 — Paper 1`,
+            divisions: defaultDivs,
             rooms: defaultRooms,
           };
         });
@@ -107,18 +150,97 @@ export default function ExamSeatingPlanner() {
         setSelectedPlanId(targetId);
         await loadPlanDetail(targetId);
       } else {
-        setShowBuilder(isStaff);
+        setShowBuilder(canManageExamPlan);
       }
     } catch (err) {
       toast.error(err.response?.data?.error || 'Failed to load exam planner');
     } finally {
       setLoading(false);
     }
-  }, [isStaff, loadPlanDetail]);
+  }, [canManageExamPlan, loadPlanDetail]);
 
   useEffect(() => {
     loadAll();
   }, [loadAll]);
+
+  // Fetch free teachers dynamically when builder date/time changes
+  useEffect(() => {
+    if (!canManageExamPlan || !showBuilder || !form.exam_date || !form.start_time || !form.end_time) return;
+    if (form.start_time >= form.end_time) return;
+    let active = true;
+    setLoadingFree(true);
+    api
+      .get('/exam-planner/free-faculty', {
+        params: {
+          exam_date: form.exam_date,
+          start_time: form.start_time,
+          end_time: form.end_time,
+        },
+      })
+      .then((res) => {
+        if (!active) return;
+        const freeList = res.data.free_faculty || [];
+        setFreeMeta({
+          free_faculty: freeList,
+          busy_faculty: res.data.busy_faculty || [],
+        });
+        const freeIds = new Set(freeList.map((f) => String(f.id)));
+        setManualAssignments((prev) => {
+          const next = {};
+          for (const [k, fid] of Object.entries(prev)) {
+            if (freeIds.has(String(fid))) next[k] = fid;
+          }
+          return next;
+        });
+      })
+      .catch(() => {
+        if (active) setFreeMeta({ free_faculty: [], busy_faculty: [] });
+      })
+      .finally(() => {
+        if (active) setLoadingFree(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [canManageExamPlan, showBuilder, form.exam_date, form.start_time, form.end_time]);
+
+  const handleYearChange = (nextYear) => {
+    setSelectedYear(nextYear);
+    const matchingDivs = (meta.divisions || [])
+      .filter((d) => (d.year_group || getYearGroup(d.division, d.semester)) === nextYear)
+      .map((d) => d.division);
+    setForm((prev) => ({
+      ...prev,
+      title: /^(SE|TE|BE)\s+Unit Test 1/i.test(prev.title)
+        ? `${nextYear} Unit Test 1 — Paper 1`
+        : prev.title,
+      divisions: matchingDivs,
+    }));
+  };
+
+  const requiredRoomCategory = form.exam_type === 'PRACTICAL' ? 'LAB' : 'CLASSROOM';
+
+  const availableRooms = useMemo(() => {
+    return (meta.rooms || []).filter((r) => r.category === requiredRoomCategory);
+  }, [meta.rooms, requiredRoomCategory]);
+
+  const handleExamTypeChange = (nextType) => {
+    const nextCategory = nextType === 'PRACTICAL' ? 'LAB' : 'CLASSROOM';
+    const matchingDefaults = (meta.rooms || [])
+      .filter((r) => r.category === nextCategory)
+      .slice(0, nextCategory === 'LAB' ? 2 : 3)
+      .map((r) => ({
+        room_no: r.code,
+        rows: 5,
+        cols: nextCategory === 'LAB' ? 3 : 5,
+        seats_per_bench: 1,
+      }));
+    setForm((prev) => ({
+      ...prev,
+      exam_type: nextType,
+      rooms: matchingDefaults,
+    }));
+  };
 
   const totalSelectedStudents = useMemo(() => {
     const selected = new Set(form.divisions);
@@ -129,19 +251,10 @@ export default function ExamSeatingPlanner() {
 
   const totalConfiguredCapacity = useMemo(() => {
     return form.rooms.reduce(
-      (acc, r) => acc + (Number(r.rows) || 1) * (Number(r.cols) || 1) * (Number(r.seats_per_bench) || 2),
+      (acc, r) => acc + (Number(r.rows) || 1) * (Number(r.cols) || 1) * (Number(r.seats_per_bench) || 1),
       0
     );
   }, [form.rooms]);
-
-  const toggleDivision = (divName) => {
-    setForm((prev) => ({
-      ...prev,
-      divisions: prev.divisions.includes(divName)
-        ? prev.divisions.filter((d) => d !== divName)
-        : [...prev.divisions, divName],
-    }));
-  };
 
   const toggleRoom = (roomCode) => {
     setForm((prev) => {
@@ -150,7 +263,7 @@ export default function ExamSeatingPlanner() {
         ...prev,
         rooms: exists
           ? prev.rooms.filter((r) => r.room_no !== roomCode)
-          : [...prev.rooms, { room_no: roomCode, rows: 5, cols: 5, seats_per_bench: 2 }],
+          : [...prev.rooms, { room_no: roomCode, rows: 5, cols: 5, seats_per_bench: 1 }],
       };
     });
   };
@@ -162,19 +275,56 @@ export default function ExamSeatingPlanner() {
     }));
   };
 
+  const handleAutoFillFreeTeachers = () => {
+    const freeList = freeMeta.free_faculty || [];
+    if (freeList.length === 0) {
+      toast.error('No free teachers available for this exam date and time.');
+      return;
+    }
+    const perRoom = Math.max(1, Number(form.invigilators_per_room) || 1);
+    const next = {};
+    let idx = 0;
+    for (const rm of form.rooms) {
+      for (let i = 0; i < perRoom; i += 1) {
+        if (idx >= freeList.length) break;
+        next[`${rm.room_no}__${i}`] = String(freeList[idx++].id);
+      }
+    }
+    setManualAssignments(next);
+    toast.success('Auto-filled rooms with free teachers.');
+  };
+
   const handleGenerate = async (e) => {
     e.preventDefault();
     if (form.divisions.length === 0 || form.rooms.length === 0) {
-      toast.error('Select at least one division and one room.');
+      toast.error('Select at least one year and one room.');
       return;
+    }
+    const perRoom = Math.max(1, Number(form.invigilators_per_room) || 1);
+    const manual_invigilators = [];
+    for (const rm of form.rooms) {
+      for (let i = 0; i < perRoom; i += 1) {
+        const fid = manualAssignments[`${rm.room_no}__${i}`];
+        if (fid) {
+          manual_invigilators.push({
+            room_no: rm.room_no,
+            faculty_id: Number(fid),
+            duty_role: perRoom > 1 && i === 0 ? 'CHIEF_INVIGILATOR' : 'INVIGILATOR',
+          });
+        }
+      }
     }
     setGenerating(true);
     try {
-      const res = await api.post('/exam-planner/plans/generate', form);
+      const res = await api.post('/exam-planner/plans/generate', {
+        ...form,
+        manual_invigilators,
+      });
       toast.success(
         `Generated seating for ${res.data.seating?.length || 0} students & ${res.data.invigilation_duties?.length || 0} clash-free invigilators!`
       );
       setShowBuilder(false);
+      setManualAssignments({});
       await loadAll();
       if (res.data.plan?.id) {
         setSelectedPlanId(res.data.plan.id);
@@ -184,6 +334,89 @@ export default function ExamSeatingPlanner() {
       toast.error(err.response?.data?.error || 'Failed to generate exam plan');
     } finally {
       setGenerating(false);
+    }
+  };
+
+  const handleStartEditRoster = async () => {
+    if (!planDetail?.plan) return;
+    const plan = planDetail.plan;
+    const existing = planDetail.invigilation_duties || [];
+    const rooms = plan.rooms || [];
+
+    // Seed one row per room (or existing duties per room)
+    const initialRows = [];
+    for (const rm of rooms) {
+      const rmDuties = existing.filter((d) => d.room_no === rm.room_no);
+      if (rmDuties.length > 0) {
+        rmDuties.forEach((d) => {
+          initialRows.push({
+            room_no: rm.room_no,
+            faculty_id: String(d.faculty_id),
+            duty_role: d.duty_role || 'INVIGILATOR',
+          });
+        });
+      } else {
+        initialRows.push({
+          room_no: rm.room_no,
+          faculty_id: '',
+          duty_role: 'INVIGILATOR',
+        });
+      }
+    }
+    setRosterEdits(initialRows);
+    setEditingRoster(true);
+
+    try {
+      const res = await api.get('/exam-planner/free-faculty', {
+        params: {
+          exam_date: String(plan.exam_date).slice(0, 10),
+          start_time: plan.start_time,
+          end_time: plan.end_time,
+          academic_year: plan.academic_year || '2026-27',
+          exclude_plan_id: plan.id,
+        },
+      });
+      setRosterFreeMeta({
+        free_faculty: res.data.free_faculty || [],
+        busy_faculty: res.data.busy_faculty || [],
+      });
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Failed to load free teachers');
+    }
+  };
+
+  const handleSaveRoster = async () => {
+    if (!planDetail?.plan) return;
+    const missing = rosterEdits.find((r) => !r.faculty_id);
+    if (missing) {
+      toast.error(`Please select a free teacher for Room ${missing.room_no}.`);
+      return;
+    }
+    setSavingRoster(true);
+    try {
+      const res = await api.patch(`/exam-planner/plans/${planDetail.plan.id}/invigilators`, {
+        duties: rosterEdits.map((r) => ({
+          room_no: r.room_no,
+          faculty_id: Number(r.faculty_id),
+          duty_role: r.duty_role,
+        })),
+      });
+      toast.success('Invigilation roster updated cleanly.');
+      setEditingRoster(false);
+      setPlanDetail((prev) =>
+        prev
+          ? {
+              ...prev,
+              invigilation_duties: res.data.invigilation_duties,
+              plan: { ...prev.plan, summary: res.data.summary },
+            }
+          : prev
+      );
+      await loadAll();
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Failed to save invigilators');
+    } finally {
+      setSavingRoster(false);
     }
   };
 
@@ -256,17 +489,6 @@ export default function ExamSeatingPlanner() {
     );
   }, [planDetail, activeRoom, searchTerm]);
 
-  const activeRoomGrid = useMemo(() => {
-    const roomMeta = planDetail?.plan?.rooms?.find((r) => r.room_no === activeRoom) || { rows: 5, cols: 5, seats_per_bench: 2 };
-    const map = new Map();
-    for (const seat of activeRoomSeats) {
-      const k = `${seat.bench_row}:${seat.bench_col}`;
-      if (!map.has(k)) map.set(k, []);
-      map.get(k).push(seat);
-    }
-    return { roomMeta, map };
-  }, [planDetail, activeRoom, activeRoomSeats]);
-
   // ─── STUDENT VIEW ──────────────────────────────────────────────────────────
   if (!isStaff) {
     return (
@@ -318,7 +540,185 @@ export default function ExamSeatingPlanner() {
     );
   }
 
-  // ─── FACULTY / HOD VIEW ────────────────────────────────────────────────────
+  // ─── REGULAR TEACHER VIEW (Assigned Invigilation Duties Only) ──────────────
+  if (isRegularTeacher) {
+    const selectedPlanObj = plans.find((p) => p.id === selectedPlanId) || planDetail?.plan;
+    const myDuty = planDetail?.my_duty || selectedPlanObj?.my_duty;
+
+    return (
+      <div className="p-6 lg:p-8 max-w-6xl mx-auto space-y-6">
+        <div className="pb-5 border-b border-[var(--rule)]">
+          <h1 className="font-serif text-2xl sm:text-3xl font-bold text-[var(--navy)] tracking-tight">
+            My Exam Invigilation Duties
+          </h1>
+          <p className="text-xs sm:text-sm text-slate-600 mt-1">
+            View the examination classroom/lab, date, timing, and student seating roster assigned to you.
+          </p>
+        </div>
+
+        {loading ? (
+          <div className="bg-white border border-[var(--rule)] rounded-xl p-10 text-center text-xs text-slate-500">
+            Loading your invigilation schedule…
+          </div>
+        ) : plans.length === 0 ? (
+          <div className="bg-white border border-[var(--rule)] rounded-xl p-10 text-center space-y-2">
+            <p className="text-sm font-semibold text-slate-800">No Exam Invigilation Duties Assigned Yet</p>
+            <p className="text-xs text-slate-500">
+              Once the Exam Coordinator assigns you to an examination classroom or lab, your room and timings will appear here.
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-6">
+            {/* Assigned Duties Cards */}
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {plans.map((p) => {
+                const duty = p.my_duty || {};
+                const isSelected = p.id === selectedPlanId;
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedPlanId(p.id);
+                      loadPlanDetail(p.id);
+                    }}
+                    className={`text-left rounded-xl p-4 border transition-all space-y-2 shadow-2xs ${
+                      isSelected
+                        ? 'bg-blue-50/70 border-[var(--navy)] ring-1 ring-[var(--navy)]'
+                        : 'bg-white border-[var(--rule)] hover:border-blue-300'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-sm font-bold text-[var(--navy)]">
+                        {duty.room_name || `Room ${duty.room_no || '—'}`}
+                      </span>
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-white border border-blue-200 text-[var(--navy)]">
+                        {p.exam_type}
+                      </span>
+                    </div>
+                    <h3 className="font-bold text-sm text-slate-900">{p.title}</h3>
+                    <div className="text-xs font-mono font-semibold text-slate-700">
+                      {String(p.exam_date).slice(0, 10)} · {p.start_time} – {p.end_time}
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-1 pt-2 border-t border-slate-200/80 text-[11px]">
+                      <span className="text-slate-600">
+                        {duty.room_divisions?.length > 0 ? duty.room_divisions.join(', ') : 'Assigned Hall'} ({duty.room_student_count || 0} students)
+                      </span>
+                      <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold text-[10px]">
+                        {String(duty.duty_role || 'INVIGILATOR').replace('_', ' ')}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Detailed Duty Banner & Assigned Room Seating */}
+            {planDetail?.plan && myDuty && (
+              <div className="bg-white border border-[var(--rule)] rounded-xl p-5 shadow-2xs space-y-4">
+                <div className="p-4 rounded-lg bg-emerald-50/70 border border-emerald-200 flex flex-wrap items-center justify-between gap-4">
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded bg-emerald-800 text-white">
+                        Assigned Room: {myDuty.room_no}
+                      </span>
+                      {myDuty.room_name && (
+                        <span className="text-xs font-semibold text-emerald-950">{myDuty.room_name}</span>
+                      )}
+                      {myDuty.room_location && (
+                        <span className="text-xs text-emerald-800">· {myDuty.room_location}</span>
+                      )}
+                    </div>
+                    <h2 className="font-serif text-lg font-bold text-slate-900">{planDetail.plan.title}</h2>
+                    <p className="text-xs text-slate-700 font-mono">
+                      Date: <strong>{String(planDetail.plan.exam_date).slice(0, 10)}</strong> · Time: <strong>{planDetail.plan.start_time} – {planDetail.plan.end_time}</strong> · Role: <strong>{String(myDuty.duty_role || 'INVIGILATOR').replace('_', ' ')}</strong>
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={exportSeatingCsv}
+                      className="h-8 px-3 text-xs font-semibold border border-slate-200 bg-white hover:bg-slate-50 rounded-lg text-slate-700"
+                    >
+                      Export CSV
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => window.print()}
+                      className="h-8 px-3 text-xs font-semibold border border-slate-200 bg-white hover:bg-slate-50 rounded-lg text-slate-700"
+                    >
+                      Print Duty Sheet
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                    <span className="font-semibold text-slate-600">
+                      Students in Room {activeRoom} ({activeRoomSeats.length}):
+                    </span>
+                    {Object.entries(cohortColorMap).map(([divName, cls]) => (
+                      <span key={divName} className={`px-2 py-0.5 rounded border font-semibold ${cls}`}>
+                        {divName}
+                      </span>
+                    ))}
+                  </div>
+                  <input
+                    type="text"
+                    value={searchTerm}
+                    onChange={(e) => setSearchTerm(e.target.value)}
+                    placeholder="Filter by roll no, PRN, or name…"
+                    className="input-field h-8 text-xs w-64"
+                  />
+                </div>
+
+                <div className="overflow-x-auto border border-slate-200 rounded-lg">
+                  <table className="min-w-full text-xs">
+                    <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase text-[10px] font-bold">
+                      <tr>
+                        <th className="px-4 py-2.5 text-left">Seat</th>
+                        <th className="px-4 py-2.5 text-left">Roll No</th>
+                        <th className="px-4 py-2.5 text-left">PRN</th>
+                        <th className="px-4 py-2.5 text-left">Student Name</th>
+                        <th className="px-4 py-2.5 text-left">Division</th>
+                        <th className="px-4 py-2.5 text-left">Semester</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {activeRoomSeats.length === 0 ? (
+                        <tr>
+                          <td colSpan={6} className="px-4 py-8 text-center text-slate-400">
+                            No students seated in Room {activeRoom}.
+                          </td>
+                        </tr>
+                      ) : (
+                        activeRoomSeats.map((seat) => (
+                          <tr key={seat.id} className="hover:bg-slate-50/70">
+                            <td className="px-4 py-2.5 font-mono font-bold text-[var(--navy)]">{seat.seat_label}</td>
+                            <td className="px-4 py-2.5 font-mono font-semibold text-slate-900">{seat.roll_no}</td>
+                            <td className="px-4 py-2.5 font-mono text-slate-500">{seat.enrollment_no || '—'}</td>
+                            <td className="px-4 py-2.5 font-medium text-slate-900">{seat.student_name}</td>
+                            <td className="px-4 py-2.5">
+                              <span className={`px-2 py-0.5 rounded border text-[10px] font-semibold ${cohortColorMap[seat.division] || 'bg-slate-50 border-slate-200 text-slate-700'}`}>
+                                {seat.division}
+                              </span>
+                            </td>
+                            <td className="px-4 py-2.5 font-mono text-slate-600">Sem {seat.semester}</td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // ─── EXAM COORDINATOR / HOD VIEW ───────────────────────────────────────────
   const summary = planDetail?.plan?.summary || {};
   const clashedSkipped = summary.clashed_faculty_skipped || [];
 
@@ -327,11 +727,16 @@ export default function ExamSeatingPlanner() {
       {/* Header */}
       <div className="pb-5 border-b border-[var(--rule)] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
+          <div className="flex flex-wrap items-center gap-2 mb-1">
+            <span className="text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200">
+              {user?.role === 'hod' ? 'HOD Oversight' : 'Exam Plan Coordinator'}
+            </span>
+          </div>
           <h1 className="font-serif text-2xl sm:text-3xl font-bold text-[var(--navy)] tracking-tight">
             Automated Invigilation &amp; Exam Seating Planner
           </h1>
           <p className="text-xs sm:text-sm text-slate-600 mt-1">
-            Generate alternating division/year classroom seating charts and balanced zero-clash faculty invigilation rosters.
+            Create year-wise seating plans and select invigilators from teachers who are free during the exam slot.
           </p>
         </div>
         <button
@@ -339,7 +744,7 @@ export default function ExamSeatingPlanner() {
           onClick={() => setShowBuilder((v) => !v)}
           className="h-9 px-4 text-xs font-semibold bg-[var(--navy)] text-white hover:bg-[#2a3d7a] rounded-lg transition-colors shadow-xs shrink-0"
         >
-          {showBuilder ? 'Close Generator' : '+ Generate Exam Plan'}
+          {showBuilder ? 'Close Generator' : '+ Create Exam Plan'}
         </button>
       </div>
 
@@ -368,7 +773,7 @@ export default function ExamSeatingPlanner() {
               <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">Exam Type</label>
               <select
                 value={form.exam_type}
-                onChange={(e) => setForm((f) => ({ ...f, exam_type: e.target.value }))}
+                onChange={(e) => handleExamTypeChange(e.target.value)}
                 className="input-field h-9 text-xs"
               >
                 {EXAM_TYPES.map((t) => (
@@ -410,26 +815,31 @@ export default function ExamSeatingPlanner() {
             </div>
           </div>
 
-          {/* Divisions Multi-Select */}
-          <div>
-            <label className="block text-[11px] font-bold uppercase text-slate-500 mb-2">
-              1. Select Divisions / Years to Interleave (Alternating Seating)
+          {/* Year Selector (One Year at a Time: SE, TE, or BE) */}
+          <div className="space-y-2">
+            <label className="block text-[11px] font-bold uppercase text-slate-500">
+              1. Select Year (One Year at a Time)
             </label>
             <div className="flex flex-wrap gap-2">
-              {(meta.divisions || []).map((d) => {
-                const active = form.divisions.includes(d.division);
+              {YEAR_GROUPS.map((yg) => {
+                const yearDivs = (meta.divisions || []).filter(
+                  (d) => (d.year_group || getYearGroup(d.division, d.semester)) === yg.key
+                );
+                if (yearDivs.length === 0) return null;
+                const yearStudents = yearDivs.reduce((acc, d) => acc + Number(d.student_count || 0), 0);
+                const active = selectedYear === yg.key;
                 return (
                   <button
-                    key={`${d.semester}-${d.division}`}
+                    key={yg.key}
                     type="button"
-                    onClick={() => toggleDivision(d.division)}
-                    className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors ${
+                    onClick={() => handleYearChange(yg.key)}
+                    className={`px-4 py-2 rounded-lg border text-xs font-bold transition-colors ${
                       active
                         ? 'bg-[var(--navy)] text-white border-[var(--navy)]'
-                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                        : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
                     }`}
                   >
-                    {d.division} <span className="opacity-75 font-mono">({d.student_count})</span>
+                    {yg.label} <span className="opacity-80 font-mono">({yearStudents} students)</span>
                   </button>
                 );
               })}
@@ -439,10 +849,12 @@ export default function ExamSeatingPlanner() {
           {/* Rooms Configurator */}
           <div>
             <label className="block text-[11px] font-bold uppercase text-slate-500 mb-2">
-              2. Select Exam Rooms &amp; Bench Layout
+              {form.exam_type === 'PRACTICAL'
+                ? '2. Select Practical Exam Labs & Bench Layout'
+                : '2. Select Examination Classrooms & Bench Layout'}
             </label>
             <div className="flex flex-wrap gap-2 mb-3">
-              {(meta.rooms || []).map((r) => {
+              {availableRooms.map((r) => {
                 const active = form.rooms.some((rm) => rm.room_no === r.code);
                 return (
                   <button
@@ -511,6 +923,123 @@ export default function ExamSeatingPlanner() {
               </div>
             )}
           </div>
+
+          {/* Step 3: Select Invigilators from Free Teachers */}
+          {form.rooms.length > 0 && (
+            <div className="space-y-3 pt-3 border-t border-slate-100">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <label className="block text-[11px] font-bold uppercase text-slate-500">
+                    3. Select Invigilators from Free Teachers
+                  </label>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    {loadingFree ? (
+                      'Checking timetable & exam availability…'
+                    ) : (
+                      <>
+                        <strong className="text-emerald-700">{freeMeta.free_faculty.length} Free</strong> teachers available for{' '}
+                        {form.exam_date} ({form.start_time}–{form.end_time}) ·{' '}
+                        <strong className="text-amber-700">{freeMeta.busy_faculty.length} Busy</strong>
+                      </>
+                    )}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleAutoFillFreeTeachers}
+                    disabled={loadingFree || freeMeta.free_faculty.length === 0}
+                    className="h-7 px-3 text-[11px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100 rounded-lg disabled:opacity-50"
+                  >
+                    Auto-Fill Free Teachers
+                  </button>
+                  {freeMeta.busy_faculty.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setShowBusyDrawer((v) => !v)}
+                      className="h-7 px-3 text-[11px] font-semibold bg-amber-50 text-amber-900 border border-amber-200 hover:bg-amber-100 rounded-lg"
+                    >
+                      {showBusyDrawer ? 'Hide Busy Teachers' : `View Busy (${freeMeta.busy_faculty.length})`}
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                {form.rooms.map((rm) => {
+                  const perRoom = Math.max(1, Number(form.invigilators_per_room) || 1);
+                  return (
+                    <div key={rm.room_no} className="p-3 rounded-lg border border-slate-200 bg-white space-y-2">
+                      <div className="text-xs font-bold text-[var(--navy)]">Room {rm.room_no} Invigilator</div>
+                      {Array.from({ length: perRoom }).map((_, slotIdx) => {
+                        const slotKey = `${rm.room_no}__${slotIdx}`;
+                        const currentVal = manualAssignments[slotKey] || '';
+                        const takenElsewhere = new Set(
+                          Object.entries(manualAssignments)
+                            .filter(([k, v]) => k !== slotKey && v)
+                            .map(([, v]) => String(v))
+                        );
+                        return (
+                          <div key={slotKey} className="space-y-1">
+                            {perRoom > 1 && (
+                              <span className="text-[10px] font-semibold uppercase text-slate-500">
+                                {slotIdx === 0 ? 'Chief Invigilator' : `Invigilator ${slotIdx + 1}`}
+                              </span>
+                            )}
+                            <select
+                              value={currentVal}
+                              onChange={(e) =>
+                                setManualAssignments((prev) => ({
+                                  ...prev,
+                                  [slotKey]: e.target.value,
+                                }))
+                              }
+                              className="input-field h-8 text-xs w-full"
+                            >
+                              <option value="">Auto-assign remaining free teacher</option>
+                              {freeMeta.free_faculty.map((f) => {
+                                const fidStr = String(f.id);
+                                const isTaken = takenElsewhere.has(fidStr);
+                                return (
+                                  <option key={f.id} value={fidStr} disabled={isTaken}>
+                                    {f.name} ({f.employee_id}) · Prior: {f.historical_duty_count}
+                                    {isTaken ? ' [Selected]' : ''}
+                                  </option>
+                                );
+                              })}
+                            </select>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                })}
+              </div>
+
+              {showBusyDrawer && freeMeta.busy_faculty.length > 0 && (
+                <div className="p-3 rounded-lg bg-amber-50/70 border border-amber-200 space-y-2">
+                  <div className="text-[11px] font-bold text-amber-950">
+                    Busy Teachers Excluded from Dropdown ({freeMeta.busy_faculty.length})
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-[11px]">
+                    {freeMeta.busy_faculty.map((bf) => (
+                      <div key={bf.faculty_id} className="p-2 rounded bg-white border border-amber-200 text-amber-950">
+                        <strong>{bf.name}</strong> ({bf.employee_id}) —{' '}
+                        {[
+                          ...(bf.clashes || []).map(
+                            (c) => `Lecture: ${c.division} ${c.subject_label} (${c.start_time}–${c.end_time})`
+                          ),
+                          ...(bf.exam_clashes || []).map(
+                            (e) => `Exam Duty: Room ${e.room_no} (${e.start_time}–${e.end_time})`
+                          ),
+                        ].join('; ')}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
 
           <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-100">
             <div className="flex items-center gap-4 text-xs">
@@ -704,99 +1233,190 @@ export default function ExamSeatingPlanner() {
                 ))}
               </div>
 
-              {/* Visual Bench Grid */}
-              <div className="overflow-x-auto pb-2">
-                <div className="text-center text-[11px] font-bold uppercase tracking-widest text-slate-400 py-1.5 mb-3 bg-slate-50 border border-dashed border-slate-200 rounded">
-                  Blackboard / Invigilator Desk (Front of Room {activeRoom})
-                </div>
-                <div
-                  className="grid gap-3 min-w-[680px]"
-                  style={{
-                    gridTemplateColumns: `repeat(${activeRoomGrid.roomMeta.cols || 5}, minmax(140px, 1fr))`,
-                  }}
-                >
-                  {Array.from({ length: activeRoomGrid.roomMeta.rows || 5 }, (_, rIdx) =>
-                    Array.from({ length: activeRoomGrid.roomMeta.cols || 5 }, (_, cIdx) => {
-                      const r = rIdx + 1;
-                      const c = cIdx + 1;
-                      const seats = activeRoomGrid.map.get(`${r}:${c}`) || [];
-                      return (
-                        <div key={`${r}-${c}`} className="border border-slate-200 rounded-lg p-2 bg-slate-50/40 space-y-1.5">
-                          <div className="text-[10px] font-mono font-bold text-slate-400">
-                            Bench R{r}-C{c}
-                          </div>
-                          {seats.length === 0 ? (
-                            <div className="text-[10px] text-slate-300 italic py-2 text-center">Empty</div>
-                          ) : (
-                            <div className="space-y-1">
-                              {seats.map((seat) => (
-                                <div
-                                  key={seat.id}
-                                  className={`px-2 py-1 rounded border text-[11px] ${cohortColorMap[seat.division] || 'bg-white border-slate-200'}`}
-                                >
-                                  <div className="flex items-center justify-between gap-1 font-bold">
-                                    <span className="font-mono">{seat.roll_no}</span>
-                                    <span className="text-[9px] opacity-75">{seat.division}</span>
-                                  </div>
-                                  <div className="truncate text-[10px] opacity-90">{seat.student_name}</div>
-                                </div>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })
-                  )}
-                </div>
+              {/* Seating Table */}
+              <div className="overflow-x-auto border border-slate-200 rounded-lg">
+                <table className="min-w-full text-xs">
+                  <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase text-[10px] font-bold">
+                    <tr>
+                      <th className="px-4 py-2.5 text-left">Seat</th>
+                      <th className="px-4 py-2.5 text-left">Roll No</th>
+                      <th className="px-4 py-2.5 text-left">PRN</th>
+                      <th className="px-4 py-2.5 text-left">Student Name</th>
+                      <th className="px-4 py-2.5 text-left">Division</th>
+                      <th className="px-4 py-2.5 text-left">Semester</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {activeRoomSeats.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} className="px-4 py-8 text-center text-slate-400">
+                          No students matched in Room {activeRoom}.
+                        </td>
+                      </tr>
+                    ) : (
+                      activeRoomSeats.map((seat) => (
+                        <tr key={seat.id} className="hover:bg-slate-50/70">
+                          <td className="px-4 py-2.5 font-mono font-bold text-[var(--navy)]">{seat.seat_label}</td>
+                          <td className="px-4 py-2.5 font-mono font-semibold text-slate-900">{seat.roll_no}</td>
+                          <td className="px-4 py-2.5 font-mono text-slate-500">{seat.enrollment_no || '—'}</td>
+                          <td className="px-4 py-2.5 font-medium text-slate-900">{seat.student_name}</td>
+                          <td className="px-4 py-2.5">
+                            <span className={`px-2 py-0.5 rounded border text-[10px] font-semibold ${cohortColorMap[seat.division] || 'bg-slate-50 border-slate-200 text-slate-700'}`}>
+                              {seat.division}
+                            </span>
+                          </td>
+                          <td className="px-4 py-2.5 font-mono text-slate-600">Sem {seat.semester}</td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
               </div>
             </div>
           ) : (
             <div className="space-y-4">
-              <div className="bg-white border border-[var(--rule)] rounded-xl overflow-x-auto shadow-2xs">
-                <table className="min-w-full text-xs">
-                  <thead className="bg-slate-50 border-b border-[var(--rule)] text-slate-600 uppercase text-[10px] font-bold">
-                    <tr>
-                      <th className="px-4 py-3 text-left">Room</th>
-                      <th className="px-4 py-3 text-left">Assigned Faculty</th>
-                      <th className="px-4 py-3 text-left">Emp ID</th>
-                      <th className="px-4 py-3 text-left">Duty Role</th>
-                      <th className="px-4 py-3 text-left">Prior Duties</th>
-                      <th className="px-4 py-3 text-left">Timetable Check</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {(planDetail.invigilation_duties || []).map((d) => (
-                      <tr key={d.id} className="hover:bg-slate-50/70">
-                        <td className="px-4 py-3 font-mono font-bold text-[var(--navy)]">{d.room_no}</td>
-                        <td className="px-4 py-3 font-semibold text-slate-900">{d.faculty_name}</td>
-                        <td className="px-4 py-3 font-mono text-slate-600">{d.employee_id}</td>
-                        <td className="px-4 py-3">
-                          <span className="px-2 py-0.5 rounded bg-blue-50 text-[var(--navy)] border border-blue-200 text-[10px] font-bold">
-                            {d.duty_role.replace('_', ' ')}
-                          </span>
-                        </td>
-                        <td className="px-4 py-3 font-mono text-slate-600">{d.historical_duty_count}</td>
-                        <td className="px-4 py-3">
-                          <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-bold">
-                            0 Clashes
-                          </span>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+              {/* Coordinator Action Bar for Invigilation Roster */}
+              <div className="bg-white border border-[var(--rule)] rounded-xl p-4 shadow-2xs flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-xs font-bold text-[var(--navy)]">Room Invigilation Assignments</h3>
+                  <p className="text-[11px] text-slate-500">
+                    {editingRoster
+                      ? `${rosterFreeMeta.free_faculty.length} free teacher(s) available for ${String(planDetail.plan.exam_date).slice(0, 10)} (${planDetail.plan.start_time}–${planDetail.plan.end_time}).`
+                      : 'Assigned teachers can immediately view their room & timing in their login.'}
+                  </p>
+                </div>
+                {!editingRoster ? (
+                  <button
+                    type="button"
+                    onClick={handleStartEditRoster}
+                    className="h-8 px-3 text-xs font-semibold bg-[var(--navy)] text-white hover:bg-[#2a3d7a] rounded-lg"
+                  >
+                    Change / Assign from Free Teachers
+                  </button>
+                ) : (
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setEditingRoster(false)}
+                      className="h-8 px-3 text-xs font-semibold border border-slate-200 bg-white hover:bg-slate-50 rounded-lg text-slate-700"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      disabled={savingRoster}
+                      onClick={handleSaveRoster}
+                      className="h-8 px-4 text-xs font-semibold bg-emerald-700 text-white hover:bg-emerald-800 rounded-lg disabled:opacity-50"
+                    >
+                      {savingRoster ? 'Saving…' : 'Save Invigilators'}
+                    </button>
+                  </div>
+                )}
               </div>
+
+              {editingRoster ? (
+                <div className="bg-white border border-[var(--rule)] rounded-xl p-4 shadow-2xs space-y-3">
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                    {rosterEdits.map((row, idx) => {
+                      const takenElsewhere = new Set(
+                        rosterEdits
+                          .filter((_, i) => i !== idx)
+                          .map((r) => String(r.faculty_id))
+                          .filter(Boolean)
+                      );
+                      return (
+                        <div key={`${row.room_no}-${idx}`} className="p-3 rounded-lg border border-slate-200 bg-slate-50/70 space-y-2">
+                          <div className="flex items-center justify-between text-xs font-bold text-[var(--navy)]">
+                            <span>Room {row.room_no}</span>
+                            <select
+                              value={row.duty_role}
+                              onChange={(e) =>
+                                setRosterEdits((prev) =>
+                                  prev.map((item, i) => (i === idx ? { ...item, duty_role: e.target.value } : item))
+                                )
+                              }
+                              className="input-field h-6 text-[10px] px-1.5"
+                            >
+                              <option value="INVIGILATOR">INVIGILATOR</option>
+                              <option value="CHIEF_INVIGILATOR">CHIEF INVIGILATOR</option>
+                            </select>
+                          </div>
+                          <select
+                            value={row.faculty_id}
+                            onChange={(e) =>
+                              setRosterEdits((prev) =>
+                                prev.map((item, i) => (i === idx ? { ...item, faculty_id: e.target.value } : item))
+                              )
+                            }
+                            className="input-field h-8 text-xs w-full bg-white"
+                          >
+                            <option value="">Select free teacher…</option>
+                            {rosterFreeMeta.free_faculty.map((f) => {
+                              const fidStr = String(f.id);
+                              const isTaken = takenElsewhere.has(fidStr);
+                              return (
+                                <option key={f.id} value={fidStr} disabled={isTaken}>
+                                  {f.name} ({f.employee_id}) · Prior: {f.historical_duty_count}
+                                  {isTaken ? ' [Assigned]' : ''}
+                                </option>
+                              );
+                            })}
+                          </select>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : (
+                <div className="bg-white border border-[var(--rule)] rounded-xl overflow-x-auto shadow-2xs">
+                  <table className="min-w-full text-xs">
+                    <thead className="bg-slate-50 border-b border-[var(--rule)] text-slate-600 uppercase text-[10px] font-bold">
+                      <tr>
+                        <th className="px-4 py-3 text-left">Room</th>
+                        <th className="px-4 py-3 text-left">Assigned Faculty</th>
+                        <th className="px-4 py-3 text-left">Emp ID</th>
+                        <th className="px-4 py-3 text-left">Duty Role</th>
+                        <th className="px-4 py-3 text-left">Prior Duties</th>
+                        <th className="px-4 py-3 text-left">Timetable Check</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {(planDetail.invigilation_duties || []).map((d) => (
+                        <tr key={d.id} className="hover:bg-slate-50/70">
+                          <td className="px-4 py-3 font-mono font-bold text-[var(--navy)]">{d.room_no}</td>
+                          <td className="px-4 py-3 font-semibold text-slate-900">{d.faculty_name}</td>
+                          <td className="px-4 py-3 font-mono text-slate-600">{d.employee_id}</td>
+                          <td className="px-4 py-3">
+                            <span className="px-2 py-0.5 rounded bg-blue-50 text-[var(--navy)] border border-blue-200 text-[10px] font-bold">
+                              {d.duty_role.replace('_', ' ')}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3 font-mono text-slate-600">{d.historical_duty_count}</td>
+                          <td className="px-4 py-3">
+                            <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-bold">
+                              0 Clashes
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
 
               {clashedSkipped.length > 0 && (
                 <div className="bg-white border border-[var(--rule)] rounded-xl p-4 shadow-2xs space-y-2">
                   <h4 className="text-xs font-bold text-slate-800">
-                    Faculty Automatically Excluded Due to Timetable Clashes ({clashedSkipped.length})
+                    Faculty Automatically Excluded Due to Clashes ({clashedSkipped.length})
                   </h4>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-[11px]">
                     {clashedSkipped.map((cf) => (
                       <div key={cf.faculty_id} className="p-2.5 rounded border border-amber-200 bg-amber-50/60 text-amber-950">
-                        <strong>{cf.name}</strong> ({cf.employee_id}) — Teaching{' '}
-                        {cf.clashes.map((c) => `${c.division} ${c.subject_label} (${c.start_time}–${c.end_time})`).join(', ')}
+                        <strong>{cf.name}</strong> ({cf.employee_id}) —{' '}
+                        {[
+                          ...(cf.clashes || []).map((c) => `Teaching ${c.division} ${c.subject_label} (${c.start_time}–${c.end_time})`),
+                          ...(cf.exam_clashes || []).map((e) => `Exam Duty Room ${e.room_no} (${e.start_time}–${e.end_time})`),
+                        ].join(', ')}
                       </div>
                     ))}
                   </div>

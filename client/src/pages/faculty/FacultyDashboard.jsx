@@ -4,6 +4,7 @@ import api from '../../api/axios';
 import { StatusBadge } from '../../components/ResultTable';
 import { useAuth } from '../../contexts/AuthContext';
 import { isAuthorizedFeedbackCoordinator } from '../../utils/feedbackPermissions';
+import { isExamCoordinator } from '../../utils/examPermissions';
 import {
   AcademicCapIcon,
   BookOpenIcon,
@@ -49,6 +50,8 @@ export default function FacultyDashboard() {
   const panelAssignments         = data?.panelAssignments || [];
   const pendingPanelEvaluations   = data?.pendingPanelEvaluations || 0;
   const completedPanelEvaluations = data?.completedPanelEvaluations || 0;
+  const invigilationDuties        = data?.invigilationDuties || [];
+  const examCoordinator           = isExamCoordinator(user);
 
   const groupedPanelAssignments = useMemo(() => {
     const map = new Map();
@@ -158,6 +161,93 @@ export default function FacultyDashboard() {
           )}
         </div>
       </div>
+
+      {/* Coordinator & Invigilation Advisories */}
+      {(examCoordinator || isAuthorizedFeedbackCoordinator(user) || invigilationDuties.length > 0) && (
+        <div className="space-y-4 mb-8">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {examCoordinator && (
+              <div className="bg-gradient-to-r from-emerald-50/90 to-emerald-100/40 border border-emerald-200/80 rounded-xl p-4 flex items-center justify-between gap-4 shadow-xs">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-lg bg-emerald-100 text-emerald-900 flex items-center justify-center flex-shrink-0">
+                    <ClipboardDocumentCheckIcon className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-900 bg-emerald-200/80 px-2 py-0.5 rounded border border-emerald-200">
+                        Exam Coordinator
+                      </span>
+                      <span className="text-xs font-bold text-ink">Exam Plan &amp; Invigilation</span>
+                    </div>
+                    <p className="text-xs text-draft mt-0.5">
+                      Create seating plans and assign invigilators from free teachers without timetable clashes.
+                    </p>
+                  </div>
+                </div>
+                <Link
+                  to="/faculty/exam-planner"
+                  className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-bold bg-emerald-800 text-white rounded-lg hover:bg-emerald-900 transition-all shadow-2xs flex-shrink-0"
+                >
+                  <span>Manage Exams</span>
+                  <ChevronRightIcon className="w-3.5 h-3.5" />
+                </Link>
+              </div>
+            )}
+          </div>
+
+          {invigilationDuties.length > 0 && (
+            <div className="bg-white border border-blue-200 rounded-xl p-5 shadow-xs space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-blue-100 pb-3">
+                <div>
+                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-navy bg-blue-100 px-2 py-0.5 rounded">
+                    Assigned Exam Invigilation Duties ({invigilationDuties.length})
+                  </span>
+                  <h2 className="font-serif text-lg font-bold text-ink mt-1">
+                    Your Assigned Exam Rooms &amp; Timings
+                  </h2>
+                </div>
+                <Link
+                  to="/faculty/exam-planner"
+                  className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-bold bg-navy text-white rounded-lg hover:bg-slate-900 transition-all shadow-2xs"
+                >
+                  <span>View Room Seating</span>
+                  <ChevronRightIcon className="w-3.5 h-3.5" />
+                </Link>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                {invigilationDuties.map((duty) => (
+                  <Link
+                    key={duty.duty_id}
+                    to="/faculty/exam-planner"
+                    className="block p-3.5 rounded-lg border border-blue-100 bg-blue-50/40 hover:bg-blue-50 hover:border-blue-300 transition-all space-y-1.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-xs font-bold text-navy">
+                        {duty.room_name || `Room ${duty.room_no}`}
+                      </span>
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-white border border-blue-200 text-navy">
+                        {duty.exam_type}
+                      </span>
+                    </div>
+                    <p className="text-xs font-bold text-ink truncate">{duty.exam_title}</p>
+                    <div className="text-[11px] font-mono text-draft">
+                      {String(duty.exam_date).slice(0, 10)} · {duty.start_time} – {duty.end_time}
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] pt-1 border-t border-blue-100">
+                      <span className="text-slate-700 font-medium">
+                        {duty.room_divisions?.length > 0 ? duty.room_divisions.join(', ') : 'Assigned Room'} ({duty.room_student_count || 0} students)
+                      </span>
+                      <span className="font-bold text-emerald-800">
+                        {duty.duty_role?.replace('_', ' ')}
+                      </span>
+                    </div>
+                  </Link>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Priority Action Task Advisory */}
       {(pendingSubjects.length > 0 || pendingPanelEvaluations > 0) && (

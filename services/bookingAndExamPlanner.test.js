@@ -10,6 +10,8 @@ const {
 const {
   generateSeatingChart,
   assignInvigilators,
+  getFreeAndBusyFaculty,
+  isExamCoordinator,
 } = require('./examPlannerService');
 
 test('bookingService: time parsing and overlap handle boundary touches cleanly', () => {
@@ -115,4 +117,53 @@ test('examPlannerService: assigns balanced invigilators with zero timetable clas
   assert.equal(res.clashedFaculty[0].faculty_id, 1);
   assert.equal(res.duties.length, 1);
   assert.equal(res.duties[0].faculty_id, 3);
+});
+
+test('examPlannerService: isExamCoordinator restricts access to Chanchal Vakte and HOD', () => {
+  assert.equal(isExamCoordinator({ id: 280, role: 'faculty', email: 'cyv@meswadiacoe.edu', employee_id: 'CYV' }), true);
+  assert.equal(isExamCoordinator({ id: 1, role: 'hod', email: 'nfs@meswadiacoe.edu' }), true);
+  assert.equal(isExamCoordinator({ id: 99, faculty_id: 2, role: 'faculty', email: 'skw@meswadiacoe.edu', employee_id: 'SKW', name: 'Dr. S. K. Wagh' }), false);
+  assert.equal(isExamCoordinator({ id: 500, role: 'student' }), false);
+});
+
+test('examPlannerService: getFreeAndBusyFaculty filters timetable & exam clashes and respects manual picks', () => {
+  const facultyList = [
+    { id: 1, employee_id: 'FAC1', name: 'Busy Lecture', designation: 'Asst Prof' },
+    { id: 2, employee_id: 'FAC2', name: 'Busy Exam', designation: 'Asst Prof' },
+    { id: 3, employee_id: 'FAC3', name: 'Free One', designation: 'Assoc Prof' },
+    { id: 4, employee_id: 'FAC4', name: 'Free Two', designation: 'Asst Prof' },
+  ];
+  const timetableSlots = [
+    { day_of_week: 1, start_time: '10:00', end_time: '11:00', faculty_id: 1, co_faculty_ids: [], division: 'TE Comp 1', subject_label: 'CN', room_no: '303', is_active: true },
+  ];
+  const existingExamDuties = [
+    { plan_id: 99, faculty_id: 2, room_no: '403', title: 'Other Exam', exam_date: '2026-12-21', start_time: '10:00', end_time: '11:30' },
+  ];
+  const { freeFaculty, busyFaculty } = getFreeAndBusyFaculty({
+    facultyList,
+    timetableSlots,
+    historicalCounts: { 3: 5, 4: 0 },
+    existingExamDuties,
+    examDate: '2026-12-21', // Monday
+    startTime: '10:00',
+    endTime: '11:30',
+  });
+  assert.deepEqual(freeFaculty.map((f) => f.id), [4, 3]);
+  assert.equal(busyFaculty.length, 2);
+
+  // Manual assignment picks FAC3 for Room 303 even though FAC4 has fewer prior duties
+  const res = assignInvigilators({
+    rooms: [{ room_no: '303' }, { room_no: '305' }],
+    facultyList,
+    timetableSlots,
+    historicalCounts: { 3: 5, 4: 0 },
+    existingExamDuties,
+    examDate: '2026-12-21',
+    startTime: '10:00',
+    endTime: '11:30',
+    invigilatorsPerRoom: 1,
+    manualInvigilators: [{ room_no: '303', faculty_id: 3 }],
+  });
+  assert.equal(res.duties.find((d) => d.room_no === '303').faculty_id, 3);
+  assert.equal(res.duties.find((d) => d.room_no === '305').faculty_id, 4);
 });

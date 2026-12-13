@@ -262,6 +262,23 @@ router.post('/', async (req, res) => {
     }
     const resource = resLookup.rows[0];
 
+    const allowedByCategory = {
+      CLASSROOM: ['EXTRA_LECTURE', 'EXAM', 'WORKSHOP', 'MEETING'],
+      LAB: ['PROJECT_LAB', 'EXAM', 'EXTRA_LECTURE', 'WORKSHOP'],
+      SEMINAR_HALL: ['CLUB_EVENT', 'WORKSHOP', 'MEETING'],
+    };
+    const allowedPurposes = allowedByCategory[resource.category];
+    if (allowedPurposes && !allowedPurposes.includes(purpose_type)) {
+      const messages = {
+        CLASSROOM: 'Classrooms only support extra lectures, theory examinations, workshops, and meetings (use Labs for project labs or Seminar Hall for club events).',
+        LAB: 'Labs only support project lab sessions, practical exams, extra practicals, and workshops (use Classrooms for theory exams/meetings or Seminar Hall for club events).',
+        SEMINAR_HALL: 'Seminar Hall is reserved for club events, workshops, and meetings (use Classrooms for theory exams or Labs for practical exams).',
+      };
+      return res.status(400).json({
+        error: messages[resource.category] || 'Purpose type is not permitted for this resource category.',
+      });
+    }
+
     const [existingBookingsRes, slotsRes] = await Promise.all([
       pool.query(
         `SELECT rb.*, u.name AS booked_by_name

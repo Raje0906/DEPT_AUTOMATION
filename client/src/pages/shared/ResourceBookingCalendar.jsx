@@ -10,14 +10,29 @@ const CATEGORIES = [
   { key: 'SEMINAR_HALL', label: 'Seminar Halls' },
 ];
 
-const PURPOSES = [
-  { key: 'EXTRA_LECTURE', label: 'Extra Lecture' },
-  { key: 'CLUB_EVENT', label: 'Club Event' },
-  { key: 'WORKSHOP', label: 'Workshop / Seminar' },
-  { key: 'PROJECT_LAB', label: 'Project Lab Session' },
-  { key: 'EXAM', label: 'Exam / Test' },
-  { key: 'MEETING', label: 'Department Meeting' },
-];
+const PURPOSES_BY_CATEGORY = {
+  CLASSROOM: [
+    { key: 'EXTRA_LECTURE', label: 'Extra Lecture' },
+    { key: 'EXAM', label: 'Theory Examination' },
+    { key: 'WORKSHOP', label: 'Workshop / Seminar' },
+    { key: 'MEETING', label: 'Department Meeting' },
+  ],
+  LAB: [
+    { key: 'PROJECT_LAB', label: 'Project Lab Session' },
+    { key: 'EXAM', label: 'Practical Exam' },
+    { key: 'EXTRA_LECTURE', label: 'Extra Practical / Lab' },
+    { key: 'WORKSHOP', label: 'Hands-on Workshop' },
+  ],
+  SEMINAR_HALL: [
+    { key: 'CLUB_EVENT', label: 'Club Event' },
+    { key: 'WORKSHOP', label: 'Workshop / Seminar Event' },
+    { key: 'MEETING', label: 'Department Event / Meeting' },
+  ],
+};
+
+function getPurposesForResource(resource) {
+  return PURPOSES_BY_CATEGORY[resource?.category] || PURPOSES_BY_CATEGORY.CLASSROOM;
+}
 
 const CATEGORY_BADGE = {
   CLASSROOM: 'bg-blue-50 text-blue-800 border-blue-200',
@@ -140,10 +155,12 @@ export default function ResourceBookingCalendar() {
 
   const openBookingFor = (resource = null) => {
     setBookingError('');
+    const targetResource = resource || availability[0] || null;
+    const allowed = getPurposesForResource(targetResource);
     setForm({
-      resource_id: resource ? String(resource.id) : (availability[0] ? String(availability[0].id) : ''),
+      resource_id: targetResource ? String(targetResource.id) : '',
       title: '',
-      purpose_type: resource?.category === 'HARDWARE_KIT' ? 'PROJECT_LAB' : (isStaff ? 'EXTRA_LECTURE' : 'CLUB_EVENT'),
+      purpose_type: allowed[0].key,
       booking_date: selectedDate,
       start_time: startTime,
       end_time: endTime,
@@ -153,6 +170,25 @@ export default function ResourceBookingCalendar() {
       override_timetable: false,
     });
     setShowBookingModal(true);
+  };
+
+  const selectedModalResource = useMemo(
+    () => availability.find((r) => String(r.id) === String(form.resource_id)) || null,
+    [availability, form.resource_id]
+  );
+  const allowedModalPurposes = useMemo(
+    () => getPurposesForResource(selectedModalResource),
+    [selectedModalResource]
+  );
+
+  const handleResourceSelect = (nextResourceId) => {
+    const nextRes = availability.find((r) => String(r.id) === String(nextResourceId)) || null;
+    const allowed = getPurposesForResource(nextRes);
+    setForm((f) => ({
+      ...f,
+      resource_id: nextResourceId,
+      purpose_type: allowed.some((p) => p.key === f.purpose_type) ? f.purpose_type : allowed[0].key,
+    }));
   };
 
   const handleCreateBooking = async (e) => {
@@ -514,7 +550,7 @@ export default function ResourceBookingCalendar() {
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Resource *</label>
                 <select
                   value={form.resource_id}
-                  onChange={(e) => setForm((f) => ({ ...f, resource_id: e.target.value }))}
+                  onChange={(e) => handleResourceSelect(e.target.value)}
                   className="input-field h-9 text-xs"
                   required
                 >
@@ -547,10 +583,15 @@ export default function ResourceBookingCalendar() {
                     onChange={(e) => setForm((f) => ({ ...f, purpose_type: e.target.value }))}
                     className="input-field h-9 text-xs"
                   >
-                    {PURPOSES.map((p) => (
+                    {allowedModalPurposes.map((p) => (
                       <option key={p.key} value={p.key}>{p.label}</option>
                     ))}
                   </select>
+                  {selectedModalResource?.category === 'SEMINAR_HALL' && (
+                    <p className="text-[10px] text-purple-700 mt-1">
+                      Seminar Hall is reserved for events, workshops, and meetings.
+                    </p>
+                  )}
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">Date *</label>

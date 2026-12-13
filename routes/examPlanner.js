@@ -1,27 +1,136 @@
 const express = require('express');
 const pool = require('../db/pool');
-const { verifyToken, requireRole } = require('../middleware/auth');
+const { verifyToken } = require('../middleware/auth');
 const { parseTimeToMinutes } = require('../services/bookingService');
-const { generateSeatingChart, assignInvigilators } = require('../services/examPlannerService');
+const {
+  generateSeatingChart,
+  assignInvigilators,
+  getFreeAndBusyFaculty,
+  isExamCoordinator,
+} = require('../services/examPlannerService');
 
 const router = express.Router();
 router.use(verifyToken);
 
+function requireExamCoordinator(req, res, next) {
+  if (!req.user) {
+    return res.status(401).json({ error: 'Authentication required' });
+  }
+  if (!isExamCoordinator(req.user)) {
+    return res.status(403).json({
+      error: 'Access denied: Only Chanchal Vakte Ma\'am (Exam Coordinator) or HOD can create exam plans or assign invigilators.',
+    });
+  }
+  return next();
+}
+
+async function resolveFacultyId(user) {
+  if (!user) return null;
+  if (user.faculty_id) return Number(user.faculty_id);
+  const res = await pool.query(`SELECT id FROM faculty WHERE user_id = $1 LIMIT 1`, [user.id]);
+  return res.rows[0] ? Number(res.rows[0].id) : null;
+}
+
+async function fetchSchedulingContext(academicYear, examDate) {
+  const [facultyRes, slotsRes, historyRes, dateDutiesRes] = await Promise.all([
+    pool.query(
+      `SELECT f.id, f.employee_id, f.designation, u.name, u.email
+       FROM faculty f
+       JOIN users u ON u.id = f.user_id
+       WHERE u.is_active = TRUE
+       ORDER BY f.employee_id ASC`
+    ),
+    pool.query(
+      `SELECT * FROM timetable_slots WHERE academic_year = $1 AND is_active = TRUE`,
+      [academicYear]
+    ),
+    pool.query(
+      `SELECT eid.faculty_id, COUNT(*)::int AS cnt
+       FROM exam_invigilation_duties eid
+       JOIN exam_plans ep ON ep.id = eid.plan_id
+       WHERE ep.academic_year = $1
+       GROUP BY eid.faculty_id`,
+      [academicYear]
+    ),
+    examDate
+      ? pool.query(
+          `SELECT eid.plan_id, eid.faculty_id, eid.room_no, ep.title, ep.exam_date, ep.start_time, ep.end_time
+           FROM exam_invigilation_duties eid
+           JOIN exam_plans ep ON ep.id = eid.plan_id
+           WHERE ep.exam_date = $1`,
+          [examDate]
+        )
+      : Promise.resolve({ rows: [] }),
+  ]);
+
+  const historicalCounts = {};
+  for (const row of historyRes.rows) {
+    historicalCounts[row.faculty_id] = row.cnt;
+  }
+
+  return {
+    facultyList: facultyRes.rows,
+    timetableSlots: slotsRes.rows,
+    historicalCounts,
+    existingExamDuties: dateDutiesRes.rows,
+  };
+}
+
+function validateManualInvigilators(manualList, freeFaculty, busyFaculty) {
+  const freeById = new Map(freeFaculty.map((f) => [Number(f.id), f]));
+  const busyById = new Map(busyFaculty.map((b) => [Number(b.faculty_id), b]));
+  const seenFaculty = new Set();
+
+  for (const item of manualList || []) {
+    const fid = Number(item.faculty_id);
+    if (!fid) continue;
+    if (seenFaculty.has(fid)) {
+      const f = freeById.get(fid);
+      return `Teacher ${f?.name || fid} cannot be assigned to multiple rooms in the same exam.`;
+    }
+    if (!freeById.has(fid)) {
+      const busy = busyById.get(fid);
+      if (busy) {
+        const reason = busy.clashes?.[0]
+          ? `teaching ${busy.clashes[0].division} (${busy.clashes[0].start_time}-${busy.clashes[0].end_time})`
+          : busy.exam_clashes?.[0]
+          ? `already assigned to Room ${busy.exam_clashes[0].room_no} (${busy.exam_clashes[0].title})`
+          : 'busy in this slot';
+        return `${busy.name} (${busy.employee_id}) is not free at this time: ${reason}.`;
+      }
+      return `Selected faculty (ID ${fid}) is not available.`;
+    }
+    seenFaculty.add(fid);
+  }
+  return null;
+}
+
+function getYearGroup(division, semester) {
+  const d = String(division || '').trim().toUpperCase();
+  if (d.startsWith('SE')) return 'SE';
+  if (d.startsWith('TE')) return 'TE';
+  if (d.startsWith('BE')) return 'BE';
+  const sem = Number(semester);
+  if (sem <= 4) return 'SE';
+  if (sem <= 6) return 'TE';
+  return 'BE';
+}
+
 // ─── GET /api/exam-planner/meta ──────────────────────────────────────────────
-router.get('/meta', async (req, res) => {
+router.get('/meta', requireExamCoordinator, async (req, res) => {
   try {
     const [divisionsRes, roomsRes, facultyRes] = await Promise.all([
       pool.query(
         `SELECT division, current_semester AS semester, COUNT(*)::int AS student_count
          FROM students
-         WHERE division IS NOT NULL AND TRIM(division) <> ''
+         WHERE division IS NOT NULL AND TRIM(division) ~* '^(SE|TE|BE)\\b'
          GROUP BY division, current_semester
          ORDER BY current_semester ASC, division ASC`
       ),
       pool.query(
         `SELECT id, name, code, category, capacity, location
          FROM department_resources
-         WHERE is_active = TRUE AND category IN ('CLASSROOM','LAB','SEMINAR_HALL')
+         WHERE is_active = TRUE AND category IN ('CLASSROOM','LAB')
          ORDER BY category ASC, code ASC`
       ),
       pool.query(
@@ -34,7 +143,10 @@ router.get('/meta', async (req, res) => {
     ]);
 
     res.json({
-      divisions: divisionsRes.rows,
+      divisions: divisionsRes.rows.map((d) => ({
+        ...d,
+        year_group: getYearGroup(d.division, d.semester),
+      })),
       rooms: roomsRes.rows,
       faculty: facultyRes.rows,
     });
@@ -44,10 +156,115 @@ router.get('/meta', async (req, res) => {
   }
 });
 
+// ─── GET /api/exam-planner/free-faculty ──────────────────────────────────────
+router.get('/free-faculty', requireExamCoordinator, async (req, res) => {
+  try {
+    const {
+      exam_date,
+      start_time = '10:00',
+      end_time = '11:30',
+      academic_year = '2026-27',
+      exclude_plan_id,
+    } = req.query;
+
+    if (!exam_date) {
+      return res.status(400).json({ error: 'exam_date is required.' });
+    }
+    const startMins = parseTimeToMinutes(String(start_time));
+    const endMins = parseTimeToMinutes(String(end_time));
+    if (startMins === null || endMins === null || startMins >= endMins) {
+      return res.status(400).json({ error: 'Valid start_time and end_time required (end_time must be after start_time).' });
+    }
+
+    const ctx = await fetchSchedulingContext(String(academic_year), String(exam_date).slice(0, 10));
+    const { freeFaculty, busyFaculty } = getFreeAndBusyFaculty({
+      facultyList: ctx.facultyList,
+      timetableSlots: ctx.timetableSlots,
+      historicalCounts: ctx.historicalCounts,
+      existingExamDuties: ctx.existingExamDuties,
+      examDate: String(exam_date).slice(0, 10),
+      startTime: String(start_time),
+      endTime: String(end_time),
+      excludePlanId: exclude_plan_id ? Number(exclude_plan_id) : null,
+    });
+
+    res.json({
+      free_faculty: freeFaculty,
+      busy_faculty: busyFaculty,
+    });
+  } catch (err) {
+    console.error('[ExamPlanner] GET /free-faculty error:', err.message);
+    res.status(500).json({ error: 'Failed to compute free teachers' });
+  }
+});
+
 // ─── GET /api/exam-planner/plans ─────────────────────────────────────────────
 router.get('/plans', async (req, res) => {
   try {
     const isStudent = req.user.role === 'student';
+    const coordinator = isExamCoordinator(req.user);
+
+    if (!isStudent && !coordinator && req.user.role === 'faculty') {
+      const facultyId = await resolveFacultyId(req.user);
+      if (!facultyId) {
+        return res.json({ plans: [], is_exam_coordinator: false });
+      }
+      const assignedRes = await pool.query(
+        `SELECT ep.*, u.name AS created_by_name,
+                eid.room_no AS duty_room_no,
+                eid.duty_role AS duty_role,
+                eid.status AS duty_status,
+                dr.name AS room_name,
+                dr.category AS room_category,
+                dr.location AS room_location,
+                (
+                  SELECT COUNT(*)::int
+                  FROM exam_seating_allocations esa
+                  WHERE esa.plan_id = ep.id AND esa.room_no = eid.room_no
+                ) AS room_student_count,
+                (
+                  SELECT COALESCE(ARRAY_AGG(DISTINCT esa.division ORDER BY esa.division), ARRAY[]::text[])
+                  FROM exam_seating_allocations esa
+                  WHERE esa.plan_id = ep.id AND esa.room_no = eid.room_no
+                ) AS room_divisions
+         FROM exam_invigilation_duties eid
+         JOIN exam_plans ep ON ep.id = eid.plan_id
+         LEFT JOIN users u ON u.id = ep.created_by
+         LEFT JOIN department_resources dr ON dr.code = eid.room_no
+         WHERE eid.faculty_id = $1
+         ORDER BY ep.exam_date ASC, ep.start_time ASC, ep.created_at DESC`,
+        [facultyId]
+      );
+      return res.json({
+        is_exam_coordinator: false,
+        plans: assignedRes.rows.map((row) => ({
+          id: row.id,
+          title: row.title,
+          exam_type: row.exam_type,
+          academic_year: row.academic_year,
+          exam_date: row.exam_date,
+          start_time: row.start_time,
+          end_time: row.end_time,
+          divisions: row.divisions,
+          rooms: row.rooms,
+          status: row.status,
+          created_by_name: row.created_by_name,
+          created_at: row.created_at,
+          my_duty: {
+            plan_id: row.id,
+            room_no: row.duty_room_no,
+            room_name: row.room_name,
+            room_category: row.room_category,
+            room_location: row.room_location,
+            duty_role: row.duty_role,
+            status: row.duty_status,
+            room_student_count: row.room_student_count || 0,
+            room_divisions: row.room_divisions || [],
+          },
+        })),
+      });
+    }
+
     const plansRes = await pool.query(
       `SELECT ep.*, u.name AS created_by_name
        FROM exam_plans ep
@@ -68,25 +285,28 @@ router.get('/plans', async (req, res) => {
       );
       const seatByPlan = new Map(seatsRes.rows.map((r) => [r.plan_id, r]));
       return res.json({
+        is_exam_coordinator: false,
         plans: plans.map((p) => ({ ...p, my_seat: seatByPlan.get(p.id) || null })),
       });
     }
 
-    if (req.user.role === 'faculty' && req.user.faculty_id && plans.length > 0) {
+    const facultyId = await resolveFacultyId(req.user);
+    if (facultyId && plans.length > 0) {
       const planIds = plans.map((p) => p.id);
       const dutiesRes = await pool.query(
         `SELECT plan_id, room_no, duty_role, status
          FROM exam_invigilation_duties
          WHERE faculty_id = $1 AND plan_id = ANY($2)`,
-        [req.user.faculty_id, planIds]
+        [facultyId, planIds]
       );
       const dutyByPlan = new Map(dutiesRes.rows.map((r) => [r.plan_id, r]));
       return res.json({
+        is_exam_coordinator: coordinator,
         plans: plans.map((p) => ({ ...p, my_duty: dutyByPlan.get(p.id) || null })),
       });
     }
 
-    res.json({ plans });
+    res.json({ is_exam_coordinator: coordinator, plans });
   } catch (err) {
     console.error('[ExamPlanner] GET /plans error:', err.message);
     res.status(500).json({ error: 'Failed to load exam plans' });
@@ -110,6 +330,42 @@ router.get('/plans/:id', async (req, res) => {
     const plan = planRes.rows[0];
     if (req.user.role === 'student' && plan.status !== 'PUBLISHED') {
       return res.status(403).json({ error: 'This exam plan has not been published yet.' });
+    }
+
+    const coordinator = isExamCoordinator(req.user);
+    if (req.user.role === 'faculty' && !coordinator) {
+      const facultyId = await resolveFacultyId(req.user);
+      const myDutiesRes = await pool.query(
+        `SELECT eid.*, f.employee_id, f.designation, u.name AS faculty_name, u.email AS faculty_email,
+                dr.name AS room_name, dr.category AS room_category, dr.location AS room_location
+         FROM exam_invigilation_duties eid
+         JOIN faculty f ON f.id = eid.faculty_id
+         JOIN users u ON u.id = f.user_id
+         LEFT JOIN department_resources dr ON dr.code = eid.room_no
+         WHERE eid.plan_id = $1 AND eid.faculty_id = $2
+         ORDER BY eid.room_no ASC`,
+        [planId, facultyId]
+      );
+      if (myDutiesRes.rows.length === 0) {
+        return res.status(403).json({ error: 'You are not assigned as an invigilator for this exam plan.' });
+      }
+      const assignedRooms = myDutiesRes.rows.map((d) => d.room_no);
+      const roomSeatingRes = await pool.query(
+        `SELECT * FROM exam_seating_allocations
+         WHERE plan_id = $1 AND room_no = ANY($2)
+         ORDER BY room_no ASC, bench_row ASC, bench_col ASC, seat_position ASC`,
+        [planId, assignedRooms]
+      );
+      return res.json({
+        plan: {
+          ...plan,
+          rooms: (plan.rooms || []).filter((r) => assignedRooms.includes(r.room_no)),
+        },
+        my_duty: myDutiesRes.rows[0],
+        my_duties: myDutiesRes.rows,
+        seating: roomSeatingRes.rows,
+        invigilation_duties: myDutiesRes.rows,
+      });
     }
 
     const [seatingRes, dutiesRes] = await Promise.all([
@@ -142,7 +398,7 @@ router.get('/plans/:id', async (req, res) => {
 });
 
 // ─── POST /api/exam-planner/plans/generate ───────────────────────────────────
-router.post('/plans/generate', requireRole('hod', 'faculty'), async (req, res) => {
+router.post('/plans/generate', requireExamCoordinator, async (req, res) => {
   const client = await pool.connect();
   try {
     const {
@@ -155,6 +411,7 @@ router.post('/plans/generate', requireRole('hod', 'faculty'), async (req, res) =
       divisions = [],
       rooms = [],
       invigilators_per_room = 1,
+      manual_invigilators = [],
       publish = false,
     } = req.body || {};
 
@@ -164,7 +421,7 @@ router.post('/plans/generate', requireRole('hod', 'faculty'), async (req, res) =
       });
     }
 
-    const validTypes = ['UT1', 'UT2', 'MOCK', 'INSEM', 'ENDSEM'];
+    const validTypes = ['UT1', 'UT2', 'MOCK', 'INSEM', 'ENDSEM', 'PRACTICAL'];
     if (!validTypes.includes(exam_type)) {
       return res.status(400).json({ error: 'Invalid exam_type.' });
     }
@@ -175,7 +432,23 @@ router.post('/plans/generate', requireRole('hod', 'faculty'), async (req, res) =
       return res.status(400).json({ error: 'Valid start_time and end_time required (end_time must be after start_time).' });
     }
 
-    const [studentsRes, facultyRes, slotsRes, historyRes] = await Promise.all([
+    const requestedCodes = rooms.map((r) => String(r.room_no || r.code || '').trim()).filter(Boolean);
+    const requiredCategory = exam_type === 'PRACTICAL' ? 'LAB' : 'CLASSROOM';
+    const roomCheckRes = await pool.query(
+      `SELECT code, category FROM department_resources WHERE is_active = TRUE AND code = ANY($1)`,
+      [requestedCodes]
+    );
+    const categoryByCode = new Map(roomCheckRes.rows.map((r) => [r.code, r.category]));
+    const invalidRoom = requestedCodes.find((code) => categoryByCode.get(code) !== requiredCategory);
+    if (invalidRoom) {
+      return res.status(400).json({
+        error: exam_type === 'PRACTICAL'
+          ? `Room ${invalidRoom} is not a Computer Lab. Practical exams can only be scheduled in Labs.`
+          : `Room ${invalidRoom} is not a Classroom. Theory examinations can only be scheduled in Classrooms.`,
+      });
+    }
+
+    const [studentsRes, schedCtx] = await Promise.all([
       pool.query(
         `SELECT s.id, s.roll_no, s.enrollment_no, s.division, s.current_semester AS semester, u.name
          FROM students s
@@ -183,53 +456,55 @@ router.post('/plans/generate', requireRole('hod', 'faculty'), async (req, res) =
          WHERE u.is_active = TRUE AND s.division = ANY($1)`,
         [divisions]
       ),
-      pool.query(
-        `SELECT f.id, f.employee_id, f.designation, u.name, u.email
-         FROM faculty f
-         JOIN users u ON u.id = f.user_id
-         WHERE u.is_active = TRUE
-         ORDER BY f.employee_id ASC`
-      ),
-      pool.query(
-        `SELECT * FROM timetable_slots WHERE academic_year = $1 AND is_active = TRUE`,
-        [academic_year]
-      ),
-      pool.query(
-        `SELECT eid.faculty_id, COUNT(*)::int AS cnt
-         FROM exam_invigilation_duties eid
-         JOIN exam_plans ep ON ep.id = eid.plan_id
-         WHERE ep.academic_year = $1
-         GROUP BY eid.faculty_id`,
-        [academic_year]
-      ),
+      fetchSchedulingContext(academic_year, exam_date),
     ]);
 
     if (studentsRes.rows.length === 0) {
       return res.status(400).json({ error: 'No active students found in the selected divisions.' });
     }
 
-    const historicalCounts = {};
-    for (const row of historyRes.rows) {
-      historicalCounts[row.faculty_id] = row.cnt;
+    const distinctYears = new Set(studentsRes.rows.map((s) => getYearGroup(s.division, s.semester)));
+    if (distinctYears.size > 1) {
+      return res.status(400).json({
+        error: 'Please select divisions from one year at a time (SE, TE, or BE).',
+      });
+    }
+
+    if (Array.isArray(manual_invigilators) && manual_invigilators.length > 0) {
+      const { freeFaculty, busyFaculty } = getFreeAndBusyFaculty({
+        facultyList: schedCtx.facultyList,
+        timetableSlots: schedCtx.timetableSlots,
+        historicalCounts: schedCtx.historicalCounts,
+        existingExamDuties: schedCtx.existingExamDuties,
+        examDate: exam_date,
+        startTime: start_time,
+        endTime: end_time,
+      });
+      const validationErr = validateManualInvigilators(manual_invigilators, freeFaculty, busyFaculty);
+      if (validationErr) {
+        return res.status(400).json({ error: validationErr });
+      }
     }
 
     const normalizedRooms = rooms.map((r) => ({
       room_no: String(r.room_no || r.code || 'Room').trim(),
       rows: Math.max(1, Number(r.rows) || 6),
       cols: Math.max(1, Number(r.cols) || 5),
-      seats_per_bench: Math.max(1, Math.min(3, Number(r.seats_per_bench) || 2)),
+      seats_per_bench: Math.max(1, Math.min(3, Number(r.seats_per_bench) || 1)),
     }));
 
     const seatingResult = generateSeatingChart(studentsRes.rows, normalizedRooms);
     const invigResult = assignInvigilators({
       rooms: normalizedRooms,
-      facultyList: facultyRes.rows,
-      timetableSlots: slotsRes.rows,
-      historicalCounts,
+      facultyList: schedCtx.facultyList,
+      timetableSlots: schedCtx.timetableSlots,
+      historicalCounts: schedCtx.historicalCounts,
+      existingExamDuties: schedCtx.existingExamDuties,
       examDate: exam_date,
       startTime: start_time,
       endTime: end_time,
       invigilatorsPerRoom: invigilators_per_room,
+      manualInvigilators: Array.isArray(manual_invigilators) ? manual_invigilators : [],
     });
 
     const totalCapacity = seatingResult.roomSummaries.reduce((acc, r) => acc + r.capacity, 0);
@@ -325,8 +600,107 @@ router.post('/plans/generate', requireRole('hod', 'faculty'), async (req, res) =
   }
 });
 
+// ─── PATCH /api/exam-planner/plans/:id/invigilators ─────────────────────────
+router.patch('/plans/:id/invigilators', requireExamCoordinator, async (req, res) => {
+  const client = await pool.connect();
+  try {
+    const planId = Number(req.params.id);
+    const { duties = [] } = req.body || {};
+
+    if (!Array.isArray(duties) || duties.length === 0) {
+      return res.status(400).json({ error: 'At least one invigilator duty assignment is required.' });
+    }
+
+    const planRes = await pool.query(`SELECT * FROM exam_plans WHERE id = $1`, [planId]);
+    if (planRes.rows.length === 0) {
+      return res.status(404).json({ error: 'Exam plan not found.' });
+    }
+    const plan = planRes.rows[0];
+    const allowedRooms = new Set((plan.rooms || []).map((r) => String(r.room_no || '').trim()));
+
+    for (const d of duties) {
+      const rm = String(d.room_no || '').trim();
+      if (!rm || !allowedRooms.has(rm)) {
+        return res.status(400).json({ error: `Room ${rm || '(blank)'} is not part of this exam plan.` });
+      }
+      if (!Number(d.faculty_id)) {
+        return res.status(400).json({ error: `Please select a free teacher for Room ${rm}.` });
+      }
+    }
+
+    const examDateStr = String(
+      plan.exam_date instanceof Date ? plan.exam_date.toISOString().slice(0, 10) : plan.exam_date
+    ).slice(0, 10);
+    const schedCtx = await fetchSchedulingContext(plan.academic_year || '2026-27', examDateStr);
+    const { freeFaculty, busyFaculty } = getFreeAndBusyFaculty({
+      facultyList: schedCtx.facultyList,
+      timetableSlots: schedCtx.timetableSlots,
+      historicalCounts: schedCtx.historicalCounts,
+      existingExamDuties: schedCtx.existingExamDuties,
+      examDate: examDateStr,
+      startTime: plan.start_time,
+      endTime: plan.end_time,
+      excludePlanId: planId,
+    });
+
+    const validationErr = validateManualInvigilators(duties, freeFaculty, busyFaculty);
+    if (validationErr) {
+      return res.status(400).json({ error: validationErr });
+    }
+
+    const freeById = new Map(freeFaculty.map((f) => [Number(f.id), f]));
+    const updatedSummary = {
+      ...(plan.summary || {}),
+      invigilators_assigned: duties.length,
+      clashed_faculty_skipped: busyFaculty,
+    };
+
+    await client.query('BEGIN');
+    await client.query(`DELETE FROM exam_invigilation_duties WHERE plan_id = $1`, [planId]);
+
+    for (const d of duties) {
+      const fid = Number(d.faculty_id);
+      const fac = freeById.get(fid);
+      const dutyRole = d.duty_role === 'CHIEF_INVIGILATOR' ? 'CHIEF_INVIGILATOR' : 'INVIGILATOR';
+      await client.query(
+        `INSERT INTO exam_invigilation_duties
+           (plan_id, room_no, faculty_id, duty_role, clash_checked, historical_duty_count)
+         VALUES ($1,$2,$3,$4,$5,$6)`,
+        [planId, String(d.room_no).trim(), fid, dutyRole, true, fac?.historical_duty_count || 0]
+      );
+    }
+
+    await client.query(
+      `UPDATE exam_plans SET summary = $1::jsonb, updated_at = NOW() WHERE id = $2`,
+      [JSON.stringify(updatedSummary), planId]
+    );
+    await client.query('COMMIT');
+
+    const refreshed = await pool.query(
+      `SELECT eid.*, f.employee_id, f.designation, u.name AS faculty_name, u.email AS faculty_email
+       FROM exam_invigilation_duties eid
+       JOIN faculty f ON f.id = eid.faculty_id
+       JOIN users u ON u.id = f.user_id
+       WHERE eid.plan_id = $1
+       ORDER BY eid.room_no ASC, eid.duty_role ASC, f.employee_id ASC`,
+      [planId]
+    );
+
+    res.json({
+      invigilation_duties: refreshed.rows,
+      summary: updatedSummary,
+    });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    console.error('[ExamPlanner] PATCH /plans/:id/invigilators error:', err.message);
+    res.status(500).json({ error: 'Failed to update invigilation assignments' });
+  } finally {
+    client.release();
+  }
+});
+
 // ─── PATCH /api/exam-planner/plans/:id/publish ───────────────────────────────
-router.patch('/plans/:id/publish', requireRole('hod', 'faculty'), async (req, res) => {
+router.patch('/plans/:id/publish', requireExamCoordinator, async (req, res) => {
   try {
     const planId = Number(req.params.id);
     const { status } = req.body || {};
@@ -347,15 +721,12 @@ router.patch('/plans/:id/publish', requireRole('hod', 'faculty'), async (req, re
 });
 
 // ─── DELETE /api/exam-planner/plans/:id ──────────────────────────────────────
-router.delete('/plans/:id', requireRole('hod', 'faculty'), async (req, res) => {
+router.delete('/plans/:id', requireExamCoordinator, async (req, res) => {
   try {
     const planId = Number(req.params.id);
     const existing = await pool.query(`SELECT created_by FROM exam_plans WHERE id = $1`, [planId]);
     if (existing.rows.length === 0) {
       return res.status(404).json({ error: 'Exam plan not found.' });
-    }
-    if (req.user.role !== 'hod' && Number(existing.rows[0].created_by) !== Number(req.user.id)) {
-      return res.status(403).json({ error: 'Only HOD or the plan creator can delete this plan.' });
     }
     await pool.query(`DELETE FROM exam_plans WHERE id = $1`, [planId]);
     res.json({ success: true });
