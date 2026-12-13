@@ -1519,7 +1519,7 @@ async function runMigrations() {
       CREATE TABLE IF NOT EXISTS exam_plans (
         id            SERIAL PRIMARY KEY,
         title         VARCHAR(200) NOT NULL,
-        exam_type     VARCHAR(30)  NOT NULL CHECK (exam_type IN ('UT1','UT2','MOCK','INSEM','ENDSEM','PRACTICAL')),
+        exam_type     VARCHAR(30)  NOT NULL CHECK (exam_type IN ('TW','UT','UT1','UT2','MOCK','INSEM','ENDSEM','PRACTICAL')),
         academic_year VARCHAR(20)  NOT NULL DEFAULT '2026-27',
         exam_date     DATE         NOT NULL,
         start_time    VARCHAR(10)  NOT NULL,
@@ -1535,7 +1535,7 @@ async function runMigrations() {
 
       ALTER TABLE exam_plans DROP CONSTRAINT IF EXISTS exam_plans_exam_type_check;
       ALTER TABLE exam_plans ADD CONSTRAINT exam_plans_exam_type_check
-        CHECK (exam_type IN ('UT1','UT2','MOCK','INSEM','ENDSEM','PRACTICAL'));
+        CHECK (exam_type IN ('TW','UT','UT1','UT2','MOCK','INSEM','ENDSEM','PRACTICAL'));
 
       CREATE TABLE IF NOT EXISTS exam_seating_allocations (
         id            SERIAL PRIMARY KEY,
@@ -1575,7 +1575,7 @@ async function runMigrations() {
       CREATE TABLE IF NOT EXISTS exam_schedules (
         id            SERIAL PRIMARY KEY,
         title         VARCHAR(200) NOT NULL,
-        exam_type     VARCHAR(30)  NOT NULL CHECK (exam_type IN ('UT1','UT2','MOCK','INSEM','ENDSEM','PRACTICAL')),
+        exam_type     VARCHAR(30)  NOT NULL CHECK (exam_type IN ('TW','UT','UT1','UT2','MOCK','INSEM','ENDSEM','PRACTICAL')),
         year_group    VARCHAR(10)  NOT NULL CHECK (year_group IN ('SE','TE','BE')),
         academic_year VARCHAR(20)  NOT NULL DEFAULT '2026-27',
         subject_name  VARCHAR(200) NOT NULL,
@@ -1590,8 +1590,13 @@ async function runMigrations() {
         updated_at    TIMESTAMPTZ  DEFAULT NOW()
       );
 
+      ALTER TABLE exam_schedules DROP CONSTRAINT IF EXISTS exam_schedules_exam_type_check;
+      ALTER TABLE exam_schedules ADD CONSTRAINT exam_schedules_exam_type_check
+        CHECK (exam_type IN ('TW','UT','UT1','UT2','MOCK','INSEM','ENDSEM','PRACTICAL'));
+
       CREATE INDEX IF NOT EXISTS idx_exam_schedules_lookup
         ON exam_schedules(year_group, exam_date, status);
+      ALTER TABLE exam_schedules ADD COLUMN IF NOT EXISTS semester INTEGER;
 
       -- High-concurrency scaling & login expression indexes + disk PDF path column
       ALTER TABLE lab_task_submissions ADD COLUMN IF NOT EXISTS file_storage_path VARCHAR(500);

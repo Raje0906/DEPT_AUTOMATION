@@ -5,13 +5,27 @@ import { isExamCoordinator } from '../../utils/examPermissions';
 import toast from 'react-hot-toast';
 
 const EXAM_TYPES = [
-  { key: 'UT1', label: 'Unit Test 1 (UT1)' },
-  { key: 'UT2', label: 'Unit Test 2 (UT2)' },
-  { key: 'MOCK', label: 'Mock Exam' },
-  { key: 'INSEM', label: 'In-Sem Exam' },
-  { key: 'ENDSEM', label: 'End-Sem Exam' },
-  { key: 'PRACTICAL', label: 'Practical Exam (Labs)' },
+  { key: 'TW', label: 'Term Work (TW)' },
+  { key: 'UT', label: 'Unit Tests (UT)' },
+  { key: 'INSEM', label: 'In-Sem Exam (CCE)' },
+  { key: 'ENDSEM', label: 'End Term Exam - Internal' },
+  { key: 'PRACTICAL', label: 'Practical / Lab Exam' },
 ];
+
+const EXAM_TYPE_LABELS = {
+  TW: 'Term Work (TW)',
+  UT: 'Unit Tests (UT)',
+  UT1: 'Unit Test 1 (UT1)',
+  UT2: 'Unit Test 2 (UT2)',
+  MOCK: 'Mock Exam',
+  INSEM: 'In-Sem Exam (CCE)',
+  ENDSEM: 'End Term Exam - Internal',
+  PRACTICAL: 'Practical / Lab Exam',
+};
+
+function getExamTypeLabel(code) {
+  return EXAM_TYPE_LABELS[code] || code;
+}
 
 const COHORT_COLORS = [
   'bg-blue-50 border-blue-200 text-blue-900',
@@ -27,6 +41,12 @@ const YEAR_GROUPS = [
   { key: 'TE', label: 'TE (Third Year)' },
   { key: 'BE', label: 'BE (Final Year)' },
 ];
+
+const YEAR_SEMESTERS = {
+  SE: [3, 4],
+  TE: [5, 6],
+  BE: [7, 8],
+};
 
 const CTRL_CLS =
   'w-full min-w-0 h-10 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-900 leading-normal focus:outline-none focus:border-[var(--navy)] focus:ring-1 focus:ring-[var(--navy)]';
@@ -53,22 +73,26 @@ export default function ExamSeatingPlanner() {
   const canManageExamPlan = isExamCoordinator(user);
   const isRegularTeacher = isStaff && !canManageExamPlan;
 
-  const [meta, setMeta] = useState({ years: [], divisions: [], rooms: [], faculty: [], subjects: [] });
+  const [meta, setMeta] = useState({ years: [], divisions: [], rooms: [], faculty: [], subjects: [], active_semesters: { SE: 3, TE: 5, BE: 7 } });
   const [plans, setPlans] = useState([]);
   const [schedules, setSchedules] = useState([]);
   const [mainSection, setMainSection] = useState('plans'); // 'plans' | 'schedules'
   const [scheduleYearFilter, setScheduleYearFilter] = useState('ALL');
   const [showScheduleBuilder, setShowScheduleBuilder] = useState(false);
   const [savingSchedule, setSavingSchedule] = useState(false);
+  const [scheduleSubjects, setScheduleSubjects] = useState([]);
+  const [loadingScheduleSubjects, setLoadingScheduleSubjects] = useState(false);
   const [schedForm, setSchedForm] = useState({
-    title: 'TE Unit Test 1 Timetable',
-    exam_type: 'UT1',
+    title: 'Unit Tests (UT)',
+    exam_type: 'UT',
     year_group: 'TE',
+    semester: 5,
     publish: true,
     entries: [
       {
         subject_name: '',
         subject_code: '',
+        custom_subject: false,
         exam_date: getTodayIso(),
         start_time: '10:00',
         end_time: '11:30',
@@ -101,8 +125,8 @@ export default function ExamSeatingPlanner() {
   const [savingRoster, setSavingRoster] = useState(false);
 
   const [form, setForm] = useState({
-    title: 'TE Unit Test 1 — Paper 1',
-    exam_type: 'UT1',
+    title: 'Unit Tests (UT)',
+    exam_type: 'UT',
     exam_date: getTodayIso(),
     start_time: '10:00',
     end_time: '11:30',
@@ -153,6 +177,16 @@ export default function ExamSeatingPlanner() {
         setMeta({
           ...metaRes.data,
           rooms: combinedRooms,
+          active_semesters: metaRes.data.active_semesters || { SE: 3, TE: 5, BE: 7 },
+        });
+        setSchedForm((prev) => {
+          const activeSem = metaRes.data.active_semesters?.[prev.year_group];
+          if (!activeSem || activeSem === prev.semester) return prev;
+          const validSems = YEAR_SEMESTERS[prev.year_group] || [activeSem];
+          if (!validSems.includes(prev.semester)) {
+            return { ...prev, semester: activeSem };
+          }
+          return prev;
         });
         setForm((prev) => {
           if (prev.rooms.length > 0) return prev;
@@ -169,7 +203,7 @@ export default function ExamSeatingPlanner() {
           }));
           return {
             ...prev,
-            title: `${defaultYear} Unit Test 1 — Paper 1`,
+            title: getExamTypeLabel(prev.exam_type),
             year: defaultYear,
             rooms: defaultRooms,
           };
@@ -260,13 +294,39 @@ export default function ExamSeatingPlanner() {
     };
   }, [canManageExamPlan, showBuilder, form.exam_date, form.start_time, form.end_time]);
 
+  // Retrieve subjects directly from DB filtered strictly by the selected year & semester
+  useEffect(() => {
+    if (!canManageExamPlan || !schedForm.year_group || !schedForm.semester) return;
+    let active = true;
+    setLoadingScheduleSubjects(true);
+    setScheduleSubjects([]);
+    api
+      .get('/exam-planner/subjects', {
+        params: {
+          year_group: schedForm.year_group,
+          semester: schedForm.semester,
+        },
+      })
+      .then((res) => {
+        if (!active) return;
+        setScheduleSubjects(res.data.subjects || []);
+      })
+      .catch(() => {
+        if (!active) return;
+        setScheduleSubjects([]);
+      })
+      .finally(() => {
+        if (active) setLoadingScheduleSubjects(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [canManageExamPlan, schedForm.year_group, schedForm.semester]);
+
   const handleYearChange = (nextYear) => {
     setSelectedYear(nextYear);
     setForm((prev) => ({
       ...prev,
-      title: /^(SE|TE|BE)\s+Unit Test 1/i.test(prev.title)
-        ? `${nextYear} Unit Test 1 — Paper 1`
-        : prev.title,
       year: nextYear,
     }));
   };
@@ -305,6 +365,7 @@ export default function ExamSeatingPlanner() {
     setForm((prev) => ({
       ...prev,
       exam_type: nextType,
+      title: getExamTypeLabel(nextType),
       rooms: matchingDefaults,
     }));
   };
@@ -573,6 +634,10 @@ export default function ExamSeatingPlanner() {
     return schedules.filter((s) => s.year_group === scheduleYearFilter);
   }, [schedules, scheduleYearFilter, isStaff]);
 
+  const visibleScheduleSubjects = useMemo(() => {
+    return (scheduleSubjects || []).filter((sub) => Number(sub.semester) === Number(schedForm.semester));
+  }, [scheduleSubjects, schedForm.semester]);
+
   const handleAddScheduleRow = () => {
     setSchedForm((prev) => ({
       ...prev,
@@ -581,6 +646,7 @@ export default function ExamSeatingPlanner() {
         {
           subject_name: '',
           subject_code: '',
+          custom_subject: false,
           exam_date: prev.entries[prev.entries.length - 1]?.exam_date || getTodayIso(),
           start_time: prev.entries[prev.entries.length - 1]?.start_time || '10:00',
           end_time: prev.entries[prev.entries.length - 1]?.end_time || '11:30',
@@ -595,18 +661,46 @@ export default function ExamSeatingPlanner() {
       ...prev,
       entries: prev.entries.map((row, i) => {
         if (i !== idx) return row;
-        if (field === 'subject_name') {
-          const matchedSub = (meta.subjects || []).find(
+        if (field === 'subject_select') {
+          if (value === '__CUSTOM__') {
+            return { ...row, custom_subject: true, subject_name: '', subject_code: '' };
+          }
+          const matchedSub = visibleScheduleSubjects.find(
             (sub) => `${sub.name}`.toLowerCase() === String(value || '').trim().toLowerCase()
           );
           return {
             ...row,
+            custom_subject: false,
             subject_name: value,
-            subject_code: matchedSub?.code || row.subject_code,
+            subject_code: matchedSub?.code || '',
           };
         }
         return { ...row, [field]: value };
       }),
+    }));
+  };
+
+  const handleScheduleYearChange = (nextYear) => {
+    const nextSem = meta.active_semesters?.[nextYear] || YEAR_SEMESTERS[nextYear]?.[0] || 5;
+    setSchedForm((f) => ({
+      ...f,
+      year_group: nextYear,
+      semester: nextSem,
+      title: getExamTypeLabel(f.exam_type),
+      entries: f.entries.map((row) =>
+        row.custom_subject ? row : { ...row, subject_name: '', subject_code: '' }
+      ),
+    }));
+  };
+
+  const handleScheduleSemesterChange = (nextSem) => {
+    const semNum = Number(nextSem);
+    setSchedForm((f) => ({
+      ...f,
+      semester: semNum,
+      entries: f.entries.map((row) =>
+        row.custom_subject ? row : { ...row, subject_name: '', subject_code: '' }
+      ),
     }));
   };
 
@@ -625,6 +719,7 @@ export default function ExamSeatingPlanner() {
         title: schedForm.title,
         exam_type: schedForm.exam_type,
         year_group: schedForm.year_group,
+        semester: schedForm.semester,
         status: schedForm.publish ? 'PUBLISHED' : 'DRAFT',
         entries: schedForm.entries,
       });
@@ -636,6 +731,7 @@ export default function ExamSeatingPlanner() {
           {
             subject_name: '',
             subject_code: '',
+            custom_subject: false,
             exam_date: getTodayIso(),
             start_time: '10:00',
             end_time: '11:30',
@@ -685,10 +781,11 @@ export default function ExamSeatingPlanner() {
         seats_per_bench: 1,
       }));
     setSelectedYear(sched.year_group);
+    const mappedExamType = EXAM_TYPES.some((t) => t.key === sched.exam_type) ? sched.exam_type : 'UT';
     setForm((prev) => ({
       ...prev,
-      title: `${sched.year_group} ${sched.subject_name} (${sched.exam_type})`,
-      exam_type: sched.exam_type,
+      title: getExamTypeLabel(mappedExamType),
+      exam_type: mappedExamType,
       exam_date: String(sched.exam_date).slice(0, 10),
       start_time: sched.start_time,
       end_time: sched.end_time,
@@ -750,43 +847,19 @@ export default function ExamSeatingPlanner() {
             </span>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-            <div className="sm:col-span-2">
-              <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">Schedule Title *</label>
-              <input
-                type="text"
-                required
-                value={schedForm.title}
-                onChange={(e) => setSchedForm((f) => ({ ...f, title: e.target.value }))}
-                placeholder="e.g. TE Unit Test 1 Timetable"
-                className={CTRL_CLS}
-              />
-            </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
-              <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">Year *</label>
-              <select
-                value={schedForm.year_group}
-                onChange={(e) =>
-                  setSchedForm((f) => ({
-                    ...f,
-                    year_group: e.target.value,
-                    title: /^(SE|TE|BE)\s+Unit Test 1 Timetable/i.test(f.title)
-                      ? `${e.target.value} Unit Test 1 Timetable`
-                      : f.title,
-                  }))
-                }
-                className={CTRL_CLS}
-              >
-                <option value="SE">SE (Second Year)</option>
-                <option value="TE">TE (Third Year)</option>
-                <option value="BE">BE (Final Year)</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">Exam Type</label>
+              <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">Schedule Title / Exam Type *</label>
               <select
                 value={schedForm.exam_type}
-                onChange={(e) => setSchedForm((f) => ({ ...f, exam_type: e.target.value }))}
+                onChange={(e) => {
+                  const nextType = e.target.value;
+                  setSchedForm((f) => ({
+                    ...f,
+                    exam_type: nextType,
+                    title: getExamTypeLabel(nextType),
+                  }));
+                }}
                 className={CTRL_CLS}
               >
                 {EXAM_TYPES.map((t) => (
@@ -794,20 +867,43 @@ export default function ExamSeatingPlanner() {
                 ))}
               </select>
             </div>
+            <div>
+              <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">Year *</label>
+              <select
+                value={schedForm.year_group}
+                onChange={(e) => handleScheduleYearChange(e.target.value)}
+                className={CTRL_CLS}
+              >
+                {(yearOptions.length > 0 ? yearOptions : YEAR_GROUPS.map((yg) => ({ year: yg.key, label: yg.label }))).map((y) => (
+                  <option key={y.year} value={y.year}>
+                    {y.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">Semester *</label>
+              <select
+                value={schedForm.semester}
+                onChange={(e) => handleScheduleSemesterChange(e.target.value)}
+                className={CTRL_CLS}
+              >
+                {(meta.year_semesters?.[schedForm.year_group] || YEAR_SEMESTERS[schedForm.year_group] || []).map((sem) => {
+                  const isActiveSem = Number(meta.active_semesters?.[schedForm.year_group]) === Number(sem);
+                  return (
+                    <option key={sem} value={sem}>
+                      Sem {sem} ({schedForm.year_group}){isActiveSem ? ' — Active' : ''}
+                    </option>
+                  );
+                })}
+              </select>
+            </div>
           </div>
-
-          <datalist id="exam-subjects-list">
-            {(meta.subjects || []).map((sub) => (
-              <option key={sub.id} value={sub.name}>
-                {sub.code}
-              </option>
-            ))}
-          </datalist>
 
           <div className="space-y-2">
             <div className="flex items-center justify-between">
               <label className="block text-[11px] font-bold uppercase text-slate-500">
-                Exam Papers &amp; Dates
+                Exam Papers &amp; Dates — Showing {schedForm.year_group} Sem {schedForm.semester} Subjects ({visibleScheduleSubjects.length})
               </label>
               <button
                 type="button"
@@ -822,16 +918,50 @@ export default function ExamSeatingPlanner() {
               {schedForm.entries.map((entry, idx) => (
                 <div key={idx} className="grid grid-cols-1 md:grid-cols-12 gap-2 p-3 rounded-lg border border-slate-200 bg-slate-50/70 items-end">
                   <div className="md:col-span-3">
-                    <span className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Subject *</span>
-                    <input
-                      type="text"
-                      required
-                      list="exam-subjects-list"
-                      value={entry.subject_name}
-                      onChange={(e) => handleUpdateScheduleRow(idx, 'subject_name', e.target.value)}
-                      placeholder="Select or type subject"
-                      className={CTRL_CLS}
-                    />
+                    <span className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                      Subject ({schedForm.year_group} Sem {schedForm.semester}) *
+                    </span>
+                    {entry.custom_subject ? (
+                      <div className="flex gap-1">
+                        <input
+                          type="text"
+                          required
+                          value={entry.subject_name}
+                          onChange={(e) => handleUpdateScheduleRow(idx, 'subject_name', e.target.value)}
+                          placeholder="Type subject name"
+                          className={CTRL_CLS}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleUpdateScheduleRow(idx, 'subject_select', '')}
+                          className="h-10 px-2 text-[10px] font-semibold border border-slate-300 bg-white hover:bg-slate-100 rounded-lg shrink-0"
+                          title="Back to database subjects list"
+                        >
+                          List
+                        </button>
+                      </div>
+                    ) : (
+                      <select
+                        required
+                        value={entry.subject_name}
+                        onChange={(e) => handleUpdateScheduleRow(idx, 'subject_select', e.target.value)}
+                        className={CTRL_CLS}
+                      >
+                        <option value="">
+                          {loadingScheduleSubjects
+                            ? 'Loading subjects...'
+                            : visibleScheduleSubjects.length > 0
+                              ? `-- Select Sem ${schedForm.semester} Subject --`
+                              : `-- No subjects in DB for Sem ${schedForm.semester} --`}
+                        </option>
+                        {visibleScheduleSubjects.map((sub) => (
+                          <option key={sub.id} value={sub.name}>
+                            {sub.code} — {sub.name}
+                          </option>
+                        ))}
+                        <option value="__CUSTOM__">+ Enter Custom Subject…</option>
+                      </select>
+                    )}
                   </div>
                   <div className="md:col-span-2">
                     <span className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Code</span>
@@ -947,10 +1077,10 @@ export default function ExamSeatingPlanner() {
                   </td>
                   <td className="px-4 py-3">
                     <span className="px-2 py-0.5 rounded border bg-blue-50 text-[var(--navy)] border-blue-200 text-[10px] font-bold">
-                      {s.year_group}
+                      {s.year_group}{s.semester ? ` · Sem ${s.semester}` : ''}
                     </span>
                   </td>
-                  <td className="px-4 py-3 font-semibold text-slate-700">{s.exam_type}</td>
+                  <td className="px-4 py-3 font-semibold text-slate-700">{getExamTypeLabel(s.exam_type)}</td>
                   <td className="px-4 py-3">
                     <div className="font-semibold text-slate-900">{s.subject_name}</div>
                     {s.subject_code && <div className="text-[10px] font-mono text-slate-500">{s.subject_code}</div>}
@@ -1066,7 +1196,7 @@ export default function ExamSeatingPlanner() {
               <div key={p.id} className="bg-white border border-[var(--rule)] rounded-xl p-5 shadow-2xs space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-blue-50 text-[var(--navy)] border border-blue-200">
-                    {p.exam_type}
+                    {getExamTypeLabel(p.exam_type)}
                   </span>
                   <span className="text-xs font-mono text-slate-500">
                     {String(p.exam_date).slice(0, 10)} · {p.start_time}–{p.end_time}
@@ -1169,7 +1299,7 @@ export default function ExamSeatingPlanner() {
                         {duty.room_name || `Room ${duty.room_no || '—'}`}
                       </span>
                       <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-white border border-blue-200 text-[var(--navy)]">
-                        {p.exam_type}
+                        {getExamTypeLabel(p.exam_type)}
                       </span>
                     </div>
                     <h3 className="font-bold text-sm text-slate-900">{p.title}</h3>
@@ -1373,19 +1503,9 @@ export default function ExamSeatingPlanner() {
             </span>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-5 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
             <div className="sm:col-span-2">
-              <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">Exam Title *</label>
-              <input
-                type="text"
-                required
-                value={form.title}
-                onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
-                className={CTRL_CLS}
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">Exam Type</label>
+              <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">Exam Title / Exam Type *</label>
               <select
                 value={form.exam_type}
                 onChange={(e) => handleExamTypeChange(e.target.value)}

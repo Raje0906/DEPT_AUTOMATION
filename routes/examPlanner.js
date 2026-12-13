@@ -138,6 +138,12 @@ function validateManualInvigilators(manualList, freeFaculty, busyFaculty) {
   return null;
 }
 
+const YEAR_SEMESTERS = {
+  SE: [3, 4],
+  TE: [5, 6],
+  BE: [7, 8],
+};
+
 function getYearGroup(division, semester) {
   const d = String(division || '').trim().toUpperCase();
   if (d.startsWith('SE')) return 'SE';
@@ -147,6 +153,29 @@ function getYearGroup(division, semester) {
   if (sem <= 4) return 'SE';
   if (sem <= 6) return 'TE';
   return 'BE';
+}
+
+function deriveActiveSemesters(divisions) {
+  const counts = { SE: new Map(), TE: new Map(), BE: new Map() };
+  for (const d of divisions || []) {
+    const yg = getYearGroup(d.division, d.semester);
+    const sem = Number(d.semester);
+    if (!YEAR_SEMESTERS[yg]?.includes(sem)) continue;
+    counts[yg].set(sem, (counts[yg].get(sem) || 0) + Number(d.student_count || 0));
+  }
+  const active = {};
+  for (const yg of ['SE', 'TE', 'BE']) {
+    let bestSem = YEAR_SEMESTERS[yg][0];
+    let bestCnt = -1;
+    for (const [sem, cnt] of counts[yg].entries()) {
+      if (cnt > bestCnt) {
+        bestCnt = cnt;
+        bestSem = sem;
+      }
+    }
+    active[yg] = bestSem;
+  }
+  return active;
 }
 
 // ─── GET /api/exam-planner/meta ──────────────────────────────────────────────
@@ -174,7 +203,7 @@ router.get('/meta', requireExamCoordinator, async (req, res) => {
          ORDER BY f.employee_id ASC`
       ),
       pool.query(
-        `SELECT id, code, name, semester FROM subjects ORDER BY semester ASC, code ASC`
+        `SELECT id, code, name, semester, subject_type FROM subjects ORDER BY semester ASC, code ASC`
       ),
     ]);
 
@@ -184,6 +213,7 @@ router.get('/meta', requireExamCoordinator, async (req, res) => {
       yearTotals.set(yg, (yearTotals.get(yg) || 0) + Number(d.student_count || 0));
       return { ...d, year_group: yg };
     });
+    const activeSemesters = deriveActiveSemesters(mappedDivisions);
 
     const yearLabels = {
       SE: 'SE (Second Year)',
@@ -204,10 +234,66 @@ router.get('/meta', requireExamCoordinator, async (req, res) => {
       rooms: roomsRes.rows,
       faculty: facultyRes.rows,
       subjects: subjectsRes.rows,
+      active_semesters: activeSemesters,
+      year_semesters: YEAR_SEMESTERS,
     });
   } catch (err) {
     console.error('[ExamPlanner] GET /meta error:', err.message);
     res.status(500).json({ error: 'Failed to load exam planner metadata' });
+  }
+});
+
+// ─── GET /api/exam-planner/subjects ──────────────────────────────────────────
+// Retrieves subjects from DB filtered strictly by semester of the selected year
+router.get('/subjects', requireExamCoordinator, async (req, res) => {
+  try {
+    const rawYear = req.query.year_group ? String(req.query.year_group).trim().toUpperCase() : '';
+    const rawSem = req.query.semester !== undefined && req.query.semester !== '' ? Number(req.query.semester) : null;
+
+    if (rawYear && !YEAR_SEMESTERS[rawYear]) {
+      return res.status(400).json({ error: 'Invalid year_group. Expected SE, TE, or BE.' });
+    }
+
+    let targetSem = rawSem;
+    if (targetSem !== null) {
+      if (!Number.isInteger(targetSem) || targetSem < 1 || targetSem > 8) {
+        return res.status(400).json({ error: 'Invalid semester number.' });
+      }
+      if (rawYear && !YEAR_SEMESTERS[rawYear].includes(targetSem)) {
+        return res.status(400).json({
+          error: `Semester ${targetSem} does not belong to ${rawYear} (${YEAR_SEMESTERS[rawYear].join(' / ')}).`,
+        });
+      }
+    } else if (rawYear) {
+      const divRes = await pool.query(
+        `SELECT current_semester AS semester, COUNT(*)::int AS student_count
+         FROM students
+         WHERE division IS NOT NULL AND UPPER(TRIM(division)) ~ $1
+         GROUP BY current_semester
+         ORDER BY student_count DESC LIMIT 1`,
+        [`^${rawYear}(\\s|[0-9]|$)`]
+      );
+      const dbSem = Number(divRes.rows[0]?.semester);
+      targetSem = YEAR_SEMESTERS[rawYear].includes(dbSem) ? dbSem : YEAR_SEMESTERS[rawYear][0];
+    }
+
+    const params = [];
+    let sql = `SELECT id, code, name, semester, subject_type FROM subjects`;
+    if (targetSem !== null) {
+      params.push(targetSem);
+      sql += ` WHERE semester = $1`;
+    }
+    sql += ` ORDER BY code ASC, name ASC`;
+
+    const subRes = await pool.query(sql, params);
+    res.json({
+      year_group: rawYear || null,
+      semester: targetSem,
+      subjects: subRes.rows,
+    });
+  } catch (err) {
+    console.error('[ExamPlanner] GET /subjects error:', err.message);
+    res.status(500).json({ error: 'Failed to retrieve subjects for selected semester and year' });
   }
 });
 
@@ -494,7 +580,7 @@ router.post('/plans/generate', requireExamCoordinator, async (req, res) => {
       });
     }
 
-    const validTypes = ['UT1', 'UT2', 'MOCK', 'INSEM', 'ENDSEM', 'PRACTICAL'];
+    const validTypes = ['TW', 'UT', 'UT1', 'UT2', 'MOCK', 'INSEM', 'ENDSEM', 'PRACTICAL'];
     if (!validTypes.includes(exam_type)) {
       return res.status(400).json({ error: 'Invalid exam_type.' });
     }
@@ -924,6 +1010,7 @@ router.post('/schedules', requireExamCoordinator, async (req, res) => {
       title,
       exam_type = 'UT1',
       year_group,
+      semester,
       academic_year = '2026-27',
       status = 'DRAFT',
       entries,
@@ -937,14 +1024,18 @@ router.post('/schedules', requireExamCoordinator, async (req, res) => {
 
     const cleanYear = String(year_group || '').trim().toUpperCase();
     const validYears = ['SE', 'TE', 'BE'];
-    const validTypes = ['UT1', 'UT2', 'MOCK', 'INSEM', 'ENDSEM', 'PRACTICAL'];
+    const validTypes = ['TW', 'UT', 'UT1', 'UT2', 'MOCK', 'INSEM', 'ENDSEM', 'PRACTICAL'];
     const targetStatus = status === 'PUBLISHED' ? 'PUBLISHED' : 'DRAFT';
+    const parsedSemester = semester !== undefined && semester !== null && semester !== '' ? Number(semester) : null;
 
     if (!title || !String(title).trim()) {
       return res.status(400).json({ error: 'Schedule title is required.' });
     }
     if (!validYears.includes(cleanYear)) {
       return res.status(400).json({ error: 'Valid year_group (SE, TE, or BE) is required.' });
+    }
+    if (parsedSemester !== null && !YEAR_SEMESTERS[cleanYear].includes(parsedSemester)) {
+      return res.status(400).json({ error: `Semester ${parsedSemester} is not valid for ${cleanYear}.` });
     }
     if (!validTypes.includes(exam_type)) {
       return res.status(400).json({ error: 'Invalid exam_type.' });
@@ -975,13 +1066,14 @@ router.post('/schedules', requireExamCoordinator, async (req, res) => {
     for (const e of rawEntries) {
       const ins = await client.query(
         `INSERT INTO exam_schedules
-           (title, exam_type, year_group, academic_year, subject_name, subject_code, exam_date, start_time, end_time, notes, status, created_by)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+           (title, exam_type, year_group, semester, academic_year, subject_name, subject_code, exam_date, start_time, end_time, notes, status, created_by)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
          RETURNING *`,
         [
           String(title).trim(),
           exam_type,
           cleanYear,
+          parsedSemester,
           String(academic_year || '2026-27').trim(),
           String(e.subject_name).trim(),
           e.subject_code ? String(e.subject_code).trim() : null,
