@@ -24,7 +24,8 @@ const SLOT_LABELS = {
 
 export default function TimetableManager() {
   const { user } = useAuth();
-  const divisions = user?.role === 'hod'
+  const isHod = user?.role === 'hod';
+  const divisions = isHod
     ? ['TE Comp 1', 'TE Comp 2', 'TE Comp 3']
     : (user?.class_teacher_classes?.length ? user.class_teacher_classes : ['TE Comp 1']);
 
@@ -211,13 +212,15 @@ export default function TimetableManager() {
                             {sl.faculty_abbr} · {sl.session_type} {sl.lab_batch !== 'ALL' ? `(${sl.lab_batch})` : ''}
                           </div>
                         </div>
-                        <button
-                          onClick={() => handleDeleteSlot(sl.id)}
-                          className="text-xs text-draft hover:text-fail self-start"
-                          title="Remove slot"
-                        >
-                          ✕
-                        </button>
+                        {isHod && (
+                          <button
+                            onClick={() => handleDeleteSlot(sl.id)}
+                            className="text-xs text-draft hover:text-fail self-start"
+                            title="Remove slot"
+                          >
+                            ✕
+                          </button>
+                        )}
                       </div>
                     ))}
                   </div>

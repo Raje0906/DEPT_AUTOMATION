@@ -183,7 +183,7 @@ router.post('/slots', requireRole('hod', 'faculty'), async (req, res) => {
 });
 
 // ─── DELETE /api/timetable/slots/:id ──────────────────────────────────────────
-router.delete('/slots/:id', requireRole('hod', 'faculty'), async (req, res) => {
+router.delete('/slots/:id', requireRole('hod'), async (req, res) => {
   try {
     const slotRes = await pool.query(`SELECT * FROM timetable_slots WHERE id = $1`, [req.params.id]);
     if (slotRes.rows.length === 0) return res.status(404).json({ error: 'Timetable slot not found' });
