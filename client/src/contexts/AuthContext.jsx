@@ -1,5 +1,12 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
-import api from '../api/axios';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import toast from 'react-hot-toast';
+import api, {
+  SESSION_DURATION_MS,
+  SESSION_EXPIRY_KEY,
+  clearStoredAuth,
+  getSessionExpiresAt,
+  isSessionExpired,
+} from '../api/axios';
 import { clearAllAttendanceCaches } from '../utils/offlineAttendanceQueue';
 
 const AuthContext = createContext(null);
@@ -49,34 +56,113 @@ const DEMO_USERS = {
   },
 };
 
+function computeSessionExpiryMs(token) {
+  const clientCap = Date.now() + SESSION_DURATION_MS;
+  try {
+    const parts = String(token || '').split('.');
+    if (parts.length === 3) {
+      const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+      const payload = JSON.parse(atob(base64));
+      if (typeof payload?.exp === 'number') {
+        return Math.min(clientCap, payload.exp * 1000);
+      }
+    }
+  } catch {
+    // Fallback to fixed 10-minute client cap
+  }
+  return clientCap;
+}
+
 export function AuthProvider({ children }) {
   const [user, setUser]       = useState(null);
   const [loading, setLoading] = useState(true);
 
+  const logout = useCallback(() => {
+    clearStoredAuth();
+    clearAllAttendanceCaches();
+    setUser(null);
+  }, []);
+
   useEffect(() => {
-    const stored = localStorage.getItem('user');
-    const token  = localStorage.getItem('token');
-    if (stored && token) {
+    // Purge legacy persistent tokens so direct links / new tabs always ask for login first
+    localStorage.removeItem('token');
+    localStorage.removeItem('user');
+    localStorage.removeItem(SESSION_EXPIRY_KEY);
+
+    if (isSessionExpired()) {
+      clearStoredAuth();
+      setLoading(false);
+      return;
+    }
+
+    const stored = sessionStorage.getItem('user');
+    if (stored) {
       try {
         setUser(JSON.parse(stored));
       } catch {
-        localStorage.removeItem('user');
+        sessionStorage.removeItem('user');
       }
-      api.get('/auth/me').then(res => {
+    }
+
+    api.get('/auth/me')
+      .then((res) => {
+        if (isSessionExpired()) {
+          logout();
+          return;
+        }
         if (res.data?.user) {
-          localStorage.setItem('user', JSON.stringify(res.data.user));
+          sessionStorage.setItem('user', JSON.stringify(res.data.user));
           setUser(res.data.user);
         }
-      }).catch(() => {});
+      })
+      .catch((err) => {
+        if (err.response?.status === 401 || err.response?.status === 403 || !stored) {
+          logout();
+        }
+      })
+      .finally(() => {
+        setLoading(false);
+      });
+  }, [logout]);
+
+  // Enforce strict 10-minute expiry timer (handles both active tabs and sleep/tab-switch wakeups)
+  useEffect(() => {
+    if (!user) return undefined;
+
+    const handleExpire = () => {
+      logout();
+      toast.error('Session expired after 10 minutes. Please sign in again.');
+    };
+
+    const expiresAt = getSessionExpiresAt();
+    if (!expiresAt || Date.now() >= expiresAt) {
+      handleExpire();
+      return undefined;
     }
-    setLoading(false);
-  }, []);
+
+    const remainingMs = Math.max(0, expiresAt - Date.now());
+    const timerId = window.setTimeout(handleExpire, remainingMs);
+
+    const checkOnResume = () => {
+      if (isSessionExpired()) handleExpire();
+    };
+    window.addEventListener('focus', checkOnResume);
+    document.addEventListener('visibilitychange', checkOnResume);
+
+    return () => {
+      window.clearTimeout(timerId);
+      window.removeEventListener('focus', checkOnResume);
+      document.removeEventListener('visibilitychange', checkOnResume);
+    };
+  }, [user, logout]);
 
   const login = async (identifier, password) => {
     const res = await api.post('/auth/login', { identifier, password });
     const { token, user: userData } = res.data;
-    localStorage.setItem('token', token);
-    localStorage.setItem('user', JSON.stringify(userData));
+    const expiresAt = computeSessionExpiryMs(token);
+    sessionStorage.setItem('token', token);
+    sessionStorage.setItem('user', JSON.stringify(userData));
+    sessionStorage.setItem(SESSION_EXPIRY_KEY, String(expiresAt));
     setUser(userData);
     return userData;
   };
@@ -93,23 +179,20 @@ export function AuthProvider({ children }) {
   };
 
   const refreshUser = async () => {
+    if (isSessionExpired()) {
+      logout();
+      return null;
+    }
     try {
       const res = await api.get('/auth/me');
-      if (res.data?.user) {
-        localStorage.setItem('user', JSON.stringify(res.data.user));
+      if (res.data?.user && !isSessionExpired()) {
+        sessionStorage.setItem('user', JSON.stringify(res.data.user));
         setUser(res.data.user);
         return res.data.user;
       }
     } catch {
       // ignore
     }
-  };
-
-  const logout = () => {
-    localStorage.removeItem('token');
-    localStorage.removeItem('user');
-    clearAllAttendanceCaches();
-    setUser(null);
   };
 
   return (

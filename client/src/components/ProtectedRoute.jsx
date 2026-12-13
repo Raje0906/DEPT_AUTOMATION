@@ -1,11 +1,12 @@
 import React from 'react';
-import { Navigate } from 'react-router-dom';
+import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { isAuthorizedMagazineCreator } from '../utils/magazinePermissions';
 import { isAuthorizedFeedbackCoordinator } from '../utils/feedbackPermissions';
 
 export default function ProtectedRoute({ children, role, requireCoordinator, requireMagazineCreator, requireFeedbackCoordinator, requireClassTeacher }) {
   const { user, loading } = useAuth();
+  const location = useLocation();
 
   if (loading) {
     return (
@@ -15,7 +16,7 @@ export default function ProtectedRoute({ children, role, requireCoordinator, req
     );
   }
 
-  if (!user) return <Navigate to="/login" replace />;
+  if (!user) return <Navigate to="/login" state={{ from: location }} replace />;
 
   if (role && user.role !== role) {
     // Redirect to correct dashboard
