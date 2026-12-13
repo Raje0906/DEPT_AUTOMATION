@@ -128,3 +128,14 @@ export function clearAllAttendanceCaches() {
     // Ignore storage errors
   }
 }
+
+const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** Format YYYY-MM (e.g. '2026-12') as Month-Year ('Dec-2026'). */
+export function formatMonthYear(ym) {
+  const match = String(ym || '').trim().match(/^(\d{4})-(\d{2})$/);
+  if (!match) return String(ym || '');
+  const monthIdx = Number(match[2]) - 1;
+  if (monthIdx < 0 || monthIdx > 11) return String(ym || '');
+  return `${SHORT_MONTHS[monthIdx]}-${match[1]}`;
+}
