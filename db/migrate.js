@@ -1572,6 +1572,27 @@ async function runMigrations() {
 
       CREATE INDEX IF NOT EXISTS idx_exam_invig_plan ON exam_invigilation_duties(plan_id, room_no);
 
+      CREATE TABLE IF NOT EXISTS exam_schedules (
+        id            SERIAL PRIMARY KEY,
+        title         VARCHAR(200) NOT NULL,
+        exam_type     VARCHAR(30)  NOT NULL CHECK (exam_type IN ('UT1','UT2','MOCK','INSEM','ENDSEM','PRACTICAL')),
+        year_group    VARCHAR(10)  NOT NULL CHECK (year_group IN ('SE','TE','BE')),
+        academic_year VARCHAR(20)  NOT NULL DEFAULT '2026-27',
+        subject_name  VARCHAR(200) NOT NULL,
+        subject_code  VARCHAR(40),
+        exam_date     DATE         NOT NULL,
+        start_time    VARCHAR(10)  NOT NULL,
+        end_time      VARCHAR(10)  NOT NULL,
+        notes         TEXT,
+        status        VARCHAR(20)  NOT NULL DEFAULT 'DRAFT' CHECK (status IN ('DRAFT','PUBLISHED')),
+        created_by    INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        created_at    TIMESTAMPTZ  DEFAULT NOW(),
+        updated_at    TIMESTAMPTZ  DEFAULT NOW()
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_exam_schedules_lookup
+        ON exam_schedules(year_group, exam_date, status);
+
       -- High-concurrency scaling & login expression indexes + disk PDF path column
       ALTER TABLE lab_task_submissions ADD COLUMN IF NOT EXISTS file_storage_path VARCHAR(500);
       CREATE INDEX IF NOT EXISTS idx_users_email_lower ON users (LOWER(TRIM(email)));

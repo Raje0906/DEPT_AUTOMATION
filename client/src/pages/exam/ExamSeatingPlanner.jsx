@@ -53,8 +53,29 @@ export default function ExamSeatingPlanner() {
   const canManageExamPlan = isExamCoordinator(user);
   const isRegularTeacher = isStaff && !canManageExamPlan;
 
-  const [meta, setMeta] = useState({ years: [], divisions: [], rooms: [], faculty: [] });
+  const [meta, setMeta] = useState({ years: [], divisions: [], rooms: [], faculty: [], subjects: [] });
   const [plans, setPlans] = useState([]);
+  const [schedules, setSchedules] = useState([]);
+  const [mainSection, setMainSection] = useState('plans'); // 'plans' | 'schedules'
+  const [scheduleYearFilter, setScheduleYearFilter] = useState('ALL');
+  const [showScheduleBuilder, setShowScheduleBuilder] = useState(false);
+  const [savingSchedule, setSavingSchedule] = useState(false);
+  const [schedForm, setSchedForm] = useState({
+    title: 'TE Unit Test 1 Timetable',
+    exam_type: 'UT1',
+    year_group: 'TE',
+    publish: true,
+    entries: [
+      {
+        subject_name: '',
+        subject_code: '',
+        exam_date: getTodayIso(),
+        start_time: '10:00',
+        end_time: '11:30',
+        notes: '',
+      },
+    ],
+  });
   const [planYearFilter, setPlanYearFilter] = useState('ALL');
   const [selectedPlanId, setSelectedPlanId] = useState(null);
   const [planDetail, setPlanDetail] = useState(null);
@@ -114,14 +135,16 @@ export default function ExamSeatingPlanner() {
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [plansRes, metaRes, bookingRes] = await Promise.all([
+      const [plansRes, schedRes, metaRes, bookingRes] = await Promise.all([
         api.get('/exam-planner/plans'),
-        canManageExamPlan ? api.get('/exam-planner/meta') : Promise.resolve({ data: { years: [], divisions: [], rooms: [], faculty: [] } }),
+        api.get('/exam-planner/schedules').catch(() => ({ data: { schedules: [] } })),
+        canManageExamPlan ? api.get('/exam-planner/meta') : Promise.resolve({ data: { years: [], divisions: [], rooms: [], faculty: [], subjects: [] } }),
         canManageExamPlan ? api.get('/bookings/resources').catch(() => ({ data: { resources: [] } })) : Promise.resolve({ data: { resources: [] } }),
       ]);
 
       const fetchedPlans = plansRes.data.plans || [];
       setPlans(fetchedPlans);
+      setSchedules(schedRes.data.schedules || []);
       if (canManageExamPlan) {
         const bookingRooms = (bookingRes.data.resources || []).filter(
           (r) => r.category === 'CLASSROOM' || r.category === 'LAB'
@@ -545,6 +568,442 @@ export default function ExamSeatingPlanner() {
     });
   }, [plans, planYearFilter]);
 
+  const filteredSchedules = useMemo(() => {
+    if (!isStaff || scheduleYearFilter === 'ALL') return schedules;
+    return schedules.filter((s) => s.year_group === scheduleYearFilter);
+  }, [schedules, scheduleYearFilter, isStaff]);
+
+  const handleAddScheduleRow = () => {
+    setSchedForm((prev) => ({
+      ...prev,
+      entries: [
+        ...prev.entries,
+        {
+          subject_name: '',
+          subject_code: '',
+          exam_date: prev.entries[prev.entries.length - 1]?.exam_date || getTodayIso(),
+          start_time: prev.entries[prev.entries.length - 1]?.start_time || '10:00',
+          end_time: prev.entries[prev.entries.length - 1]?.end_time || '11:30',
+          notes: '',
+        },
+      ],
+    }));
+  };
+
+  const handleUpdateScheduleRow = (idx, field, value) => {
+    setSchedForm((prev) => ({
+      ...prev,
+      entries: prev.entries.map((row, i) => {
+        if (i !== idx) return row;
+        if (field === 'subject_name') {
+          const matchedSub = (meta.subjects || []).find(
+            (sub) => `${sub.name}`.toLowerCase() === String(value || '').trim().toLowerCase()
+          );
+          return {
+            ...row,
+            subject_name: value,
+            subject_code: matchedSub?.code || row.subject_code,
+          };
+        }
+        return { ...row, [field]: value };
+      }),
+    }));
+  };
+
+  const handleRemoveScheduleRow = (idx) => {
+    setSchedForm((prev) => ({
+      ...prev,
+      entries: prev.entries.length > 1 ? prev.entries.filter((_, i) => i !== idx) : prev.entries,
+    }));
+  };
+
+  const handleCreateSchedule = async (e) => {
+    e.preventDefault();
+    setSavingSchedule(true);
+    try {
+      await api.post('/exam-planner/schedules', {
+        title: schedForm.title,
+        exam_type: schedForm.exam_type,
+        year_group: schedForm.year_group,
+        status: schedForm.publish ? 'PUBLISHED' : 'DRAFT',
+        entries: schedForm.entries,
+      });
+      toast.success(`Added ${schedForm.entries.length} upcoming exam schedule entry(s)!`);
+      setShowScheduleBuilder(false);
+      setSchedForm((prev) => ({
+        ...prev,
+        entries: [
+          {
+            subject_name: '',
+            subject_code: '',
+            exam_date: getTodayIso(),
+            start_time: '10:00',
+            end_time: '11:30',
+            notes: '',
+          },
+        ],
+      }));
+      await loadAll();
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Failed to create upcoming exam schedule');
+    } finally {
+      setSavingSchedule(false);
+    }
+  };
+
+  const handleToggleScheduleStatus = async (sched) => {
+    const nextStatus = sched.status === 'PUBLISHED' ? 'DRAFT' : 'PUBLISHED';
+    try {
+      await api.patch(`/exam-planner/schedules/${sched.id}`, { status: nextStatus });
+      toast.success(`Schedule entry marked ${nextStatus}.`);
+      await loadAll();
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Failed to update schedule status');
+    }
+  };
+
+  const handleDeleteSchedule = async (sched) => {
+    try {
+      await api.delete(`/exam-planner/schedules/${sched.id}`);
+      toast.success('Schedule entry deleted.');
+      await loadAll();
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Failed to delete schedule entry');
+    }
+  };
+
+  const handlePlanFromSchedule = (sched) => {
+    if (!canManageExamPlan) return;
+    const targetCategory = sched.exam_type === 'PRACTICAL' ? 'LAB' : 'CLASSROOM';
+    const matchingDefaults = (meta.rooms || [])
+      .filter((r) => r.category === targetCategory)
+      .slice(0, targetCategory === 'LAB' ? 2 : 3)
+      .map((r) => ({
+        room_no: r.code,
+        rows: 5,
+        cols: targetCategory === 'LAB' ? 3 : 5,
+        seats_per_bench: 1,
+      }));
+    setSelectedYear(sched.year_group);
+    setForm((prev) => ({
+      ...prev,
+      title: `${sched.year_group} ${sched.subject_name} (${sched.exam_type})`,
+      exam_type: sched.exam_type,
+      exam_date: String(sched.exam_date).slice(0, 10),
+      start_time: sched.start_time,
+      end_time: sched.end_time,
+      year: sched.year_group,
+      rooms: matchingDefaults,
+    }));
+    setMainSection('plans');
+    setShowBuilder(true);
+  };
+
+  const renderUpcomingScheduleSection = () => (
+    <div className="space-y-4">
+      <div className="bg-white border border-[var(--rule)] rounded-xl p-4 shadow-2xs flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-sm font-bold text-[var(--navy)]">Upcoming Exam Plans Schedule</h2>
+          <p className="text-[11px] text-slate-500 mt-0.5">
+            {canManageExamPlan
+              ? 'Only the Exam Coordinator (or HOD) can create, publish, or update upcoming exam timetables.'
+              : 'Published upcoming examination dates, subjects, and timings.'}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {isStaff && (
+            <div className="flex items-center gap-1">
+              {['ALL', 'SE', 'TE', 'BE'].map((yr) => (
+                <button
+                  key={yr}
+                  type="button"
+                  onClick={() => setScheduleYearFilter(yr)}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-bold border ${
+                    scheduleYearFilter === yr
+                      ? 'bg-[var(--navy)] text-white border-[var(--navy)]'
+                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  {yr === 'ALL' ? 'All Years' : yr}
+                </button>
+              ))}
+            </div>
+          )}
+          {canManageExamPlan && (
+            <button
+              type="button"
+              onClick={() => setShowScheduleBuilder((v) => !v)}
+              className="h-8 px-3 text-xs font-semibold bg-[var(--navy)] text-white hover:bg-[#2a3d7a] rounded-lg"
+            >
+              {showScheduleBuilder ? 'Close Schedule Form' : '+ Create Upcoming Exam Schedule'}
+            </button>
+          )}
+        </div>
+      </div>
+
+      {canManageExamPlan && showScheduleBuilder && (
+        <form onSubmit={handleCreateSchedule} className="bg-white border border-[var(--rule)] rounded-xl p-5 shadow-2xs space-y-4">
+          <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+            <h3 className="text-sm font-bold text-[var(--navy)]">Create Upcoming Exam Schedule</h3>
+            <span className="text-[11px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded">
+              Exam Coordinator Only
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+            <div className="sm:col-span-2">
+              <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">Schedule Title *</label>
+              <input
+                type="text"
+                required
+                value={schedForm.title}
+                onChange={(e) => setSchedForm((f) => ({ ...f, title: e.target.value }))}
+                placeholder="e.g. TE Unit Test 1 Timetable"
+                className={CTRL_CLS}
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">Year *</label>
+              <select
+                value={schedForm.year_group}
+                onChange={(e) =>
+                  setSchedForm((f) => ({
+                    ...f,
+                    year_group: e.target.value,
+                    title: /^(SE|TE|BE)\s+Unit Test 1 Timetable/i.test(f.title)
+                      ? `${e.target.value} Unit Test 1 Timetable`
+                      : f.title,
+                  }))
+                }
+                className={CTRL_CLS}
+              >
+                <option value="SE">SE (Second Year)</option>
+                <option value="TE">TE (Third Year)</option>
+                <option value="BE">BE (Final Year)</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">Exam Type</label>
+              <select
+                value={schedForm.exam_type}
+                onChange={(e) => setSchedForm((f) => ({ ...f, exam_type: e.target.value }))}
+                className={CTRL_CLS}
+              >
+                {EXAM_TYPES.map((t) => (
+                  <option key={t.key} value={t.key}>{t.label}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <datalist id="exam-subjects-list">
+            {(meta.subjects || []).map((sub) => (
+              <option key={sub.id} value={sub.name}>
+                {sub.code}
+              </option>
+            ))}
+          </datalist>
+
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <label className="block text-[11px] font-bold uppercase text-slate-500">
+                Exam Papers &amp; Dates
+              </label>
+              <button
+                type="button"
+                onClick={handleAddScheduleRow}
+                className="h-7 px-2.5 text-[11px] font-semibold border border-blue-200 bg-blue-50 text-[var(--navy)] hover:bg-blue-100 rounded"
+              >
+                + Add Paper Row
+              </button>
+            </div>
+
+            <div className="space-y-2">
+              {schedForm.entries.map((entry, idx) => (
+                <div key={idx} className="grid grid-cols-1 md:grid-cols-12 gap-2 p-3 rounded-lg border border-slate-200 bg-slate-50/70 items-end">
+                  <div className="md:col-span-3">
+                    <span className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Subject *</span>
+                    <input
+                      type="text"
+                      required
+                      list="exam-subjects-list"
+                      value={entry.subject_name}
+                      onChange={(e) => handleUpdateScheduleRow(idx, 'subject_name', e.target.value)}
+                      placeholder="Select or type subject"
+                      className={CTRL_CLS}
+                    />
+                  </div>
+                  <div className="md:col-span-2">
+                    <span className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Code</span>
+                    <input
+                      type="text"
+                      value={entry.subject_code}
+                      onChange={(e) => handleUpdateScheduleRow(idx, 'subject_code', e.target.value)}
+                      placeholder="e.g. 310241"
+                      className={CTRL_CLS}
+                    />
+                  </div>
+                  <div className="md:col-span-2">
+                    <span className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Date *</span>
+                    <input
+                      type="date"
+                      required
+                      value={entry.exam_date}
+                      onChange={(e) => handleUpdateScheduleRow(idx, 'exam_date', e.target.value)}
+                      className={CTRL_CLS}
+                    />
+                  </div>
+                  <div className="md:col-span-2">
+                    <span className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Start *</span>
+                    <input
+                      type="time"
+                      required
+                      value={entry.start_time}
+                      onChange={(e) => handleUpdateScheduleRow(idx, 'start_time', e.target.value)}
+                      className={CTRL_CLS}
+                    />
+                  </div>
+                  <div className="md:col-span-2">
+                    <span className="block text-[10px] font-bold uppercase text-slate-500 mb-1">End *</span>
+                    <input
+                      type="time"
+                      required
+                      value={entry.end_time}
+                      onChange={(e) => handleUpdateScheduleRow(idx, 'end_time', e.target.value)}
+                      className={CTRL_CLS}
+                    />
+                  </div>
+                  <div className="md:col-span-1 flex justify-end">
+                    <button
+                      type="button"
+                      disabled={schedForm.entries.length <= 1}
+                      onClick={() => handleRemoveScheduleRow(idx)}
+                      className="h-10 px-2.5 text-xs font-semibold border border-red-200 text-red-700 bg-white hover:bg-red-50 rounded-lg disabled:opacity-40"
+                      title="Remove paper row"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                  <div className="md:col-span-12">
+                    <input
+                      type="text"
+                      value={entry.notes}
+                      onChange={(e) => handleUpdateScheduleRow(idx, 'notes', e.target.value)}
+                      placeholder="Optional syllabus / instructions note (e.g. Units 1 & 2)"
+                      className={CTRL_CLS}
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100">
+            <label className="flex items-center gap-2 text-xs font-medium text-slate-700">
+              <input
+                type="checkbox"
+                checked={schedForm.publish}
+                onChange={(e) => setSchedForm((f) => ({ ...f, publish: e.target.checked }))}
+              />
+              <span>Publish immediately to students and faculty</span>
+            </label>
+            <button
+              type="submit"
+              disabled={savingSchedule}
+              className="h-9 px-5 text-xs font-semibold bg-[var(--navy)] text-white hover:bg-[#2a3d7a] rounded-lg disabled:opacity-50"
+            >
+              {savingSchedule ? 'Saving Schedule…' : 'Save Exam Schedule'}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {filteredSchedules.length === 0 ? (
+        <div className="bg-white border border-[var(--rule)] rounded-xl p-10 text-center text-xs text-slate-500">
+          No upcoming exam schedules have been published yet.
+        </div>
+      ) : (
+        <div className="bg-white border border-[var(--rule)] rounded-xl overflow-x-auto shadow-2xs">
+          <table className="min-w-full text-xs">
+            <thead className="bg-slate-50 border-b border-[var(--rule)] text-slate-600 uppercase text-[10px] font-bold">
+              <tr>
+                <th className="px-4 py-3 text-left">Date</th>
+                <th className="px-4 py-3 text-left">Time</th>
+                <th className="px-4 py-3 text-left">Year</th>
+                <th className="px-4 py-3 text-left">Exam Type</th>
+                <th className="px-4 py-3 text-left">Subject</th>
+                <th className="px-4 py-3 text-left">Schedule / Notes</th>
+                {canManageExamPlan && <th className="px-4 py-3 text-left">Status &amp; Actions</th>}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {filteredSchedules.map((s) => (
+                <tr key={s.id} className="hover:bg-slate-50/70">
+                  <td className="px-4 py-3 font-mono font-semibold text-slate-900 whitespace-nowrap">
+                    {String(s.exam_date).slice(0, 10)}
+                  </td>
+                  <td className="px-4 py-3 font-mono text-slate-700 whitespace-nowrap">
+                    {s.start_time} – {s.end_time}
+                  </td>
+                  <td className="px-4 py-3">
+                    <span className="px-2 py-0.5 rounded border bg-blue-50 text-[var(--navy)] border-blue-200 text-[10px] font-bold">
+                      {s.year_group}
+                    </span>
+                  </td>
+                  <td className="px-4 py-3 font-semibold text-slate-700">{s.exam_type}</td>
+                  <td className="px-4 py-3">
+                    <div className="font-semibold text-slate-900">{s.subject_name}</div>
+                    {s.subject_code && <div className="text-[10px] font-mono text-slate-500">{s.subject_code}</div>}
+                  </td>
+                  <td className="px-4 py-3">
+                    <div className="font-medium text-slate-800">{s.title}</div>
+                    {s.notes && <div className="text-[11px] text-slate-500 mt-0.5">{s.notes}</div>}
+                  </td>
+                  {canManageExamPlan && (
+                    <td className="px-4 py-3">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className={`px-2 py-0.5 rounded border text-[10px] font-bold ${
+                            s.status === 'PUBLISHED'
+                              ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                              : 'bg-amber-50 text-amber-800 border-amber-200'
+                          }`}
+                        >
+                          {s.status}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handlePlanFromSchedule(s)}
+                          className="px-2 py-1 text-[10px] font-semibold bg-[var(--navy)] text-white hover:bg-[#2a3d7a] rounded"
+                        >
+                          Plan Seating →
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleToggleScheduleStatus(s)}
+                          className="px-2 py-1 text-[10px] font-semibold border border-slate-200 bg-white hover:bg-slate-50 rounded text-slate-700"
+                        >
+                          {s.status === 'PUBLISHED' ? 'Unpublish' : 'Publish'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteSchedule(s)}
+                          className="px-2 py-1 text-[10px] font-semibold border border-red-200 text-red-700 bg-white hover:bg-red-50 rounded"
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    </td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+
   const activeRoomSeats = useMemo(() => {
     const all = (planDetail?.seating || []).filter((s) => s.room_no === activeRoom);
     if (!searchTerm.trim()) return all;
@@ -561,13 +1020,39 @@ export default function ExamSeatingPlanner() {
   if (!isStaff) {
     return (
       <div className="p-6 lg:p-8 max-w-5xl mx-auto space-y-6">
-        <div className="pb-5 border-b border-[var(--rule)]">
-          <h1 className="font-serif text-2xl sm:text-3xl font-bold text-[var(--navy)]">My Exam Seating &amp; Hall Allocation</h1>
-          <p className="text-xs sm:text-sm text-slate-600 mt-1">
-            View your published Unit Test and Mock Exam classroom and bench assignments.
-          </p>
+        <div className="pb-5 border-b border-[var(--rule)] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div>
+            <h1 className="font-serif text-2xl sm:text-3xl font-bold text-[var(--navy)]">My Exam Seating &amp; Hall Allocation</h1>
+            <p className="text-xs sm:text-sm text-slate-600 mt-1">
+              View upcoming exam schedules and your published classroom and seat assignments.
+            </p>
+          </div>
         </div>
-        {loading ? (
+
+        <div className="flex gap-2 border-b border-[var(--rule)] pb-2">
+          <button
+            type="button"
+            onClick={() => setMainSection('plans')}
+            className={`px-4 py-2 text-xs font-semibold rounded-lg ${
+              mainSection === 'plans' ? 'bg-[var(--navy)] text-white' : 'bg-white border border-[var(--rule)] text-slate-700'
+            }`}
+          >
+            My Exam Seating ({plans.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setMainSection('schedules')}
+            className={`px-4 py-2 text-xs font-semibold rounded-lg ${
+              mainSection === 'schedules' ? 'bg-[var(--navy)] text-white' : 'bg-white border border-[var(--rule)] text-slate-700'
+            }`}
+          >
+            Upcoming Exam Schedule ({schedules.length})
+          </button>
+        </div>
+
+        {mainSection === 'schedules' ? (
+          renderUpcomingScheduleSection()
+        ) : loading ? (
           <div className="bg-white border border-[var(--rule)] rounded-xl p-10 text-center text-xs text-slate-500">
             Loading published exam schedules…
           </div>
@@ -620,11 +1105,34 @@ export default function ExamSeatingPlanner() {
             My Exam Invigilation Duties
           </h1>
           <p className="text-xs sm:text-sm text-slate-600 mt-1">
-            View the examination classroom/lab, date, timing, and student seating roster assigned to you.
+            View the examination classroom/lab, date, timing, and student seating roster assigned to you, or check upcoming exam schedules.
           </p>
         </div>
 
-        {loading ? (
+        <div className="flex gap-2 border-b border-[var(--rule)] pb-2">
+          <button
+            type="button"
+            onClick={() => setMainSection('plans')}
+            className={`px-4 py-2 text-xs font-semibold rounded-lg ${
+              mainSection === 'plans' ? 'bg-[var(--navy)] text-white' : 'bg-white border border-[var(--rule)] text-slate-700'
+            }`}
+          >
+            My Invigilation Duties ({plans.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setMainSection('schedules')}
+            className={`px-4 py-2 text-xs font-semibold rounded-lg ${
+              mainSection === 'schedules' ? 'bg-[var(--navy)] text-white' : 'bg-white border border-[var(--rule)] text-slate-700'
+            }`}
+          >
+            Upcoming Exam Schedule ({schedules.length})
+          </button>
+        </div>
+
+        {mainSection === 'schedules' ? (
+          renderUpcomingScheduleSection()
+        ) : loading ? (
           <div className="bg-white border border-[var(--rule)] rounded-xl p-10 text-center text-xs text-slate-500">
             Loading your invigilation schedule…
           </div>
@@ -807,17 +1315,56 @@ export default function ExamSeatingPlanner() {
             Keep SE, TE, and BE exams separate (no divisions), default 1 bench per student, and select invigilators from free teachers.
           </p>
         </div>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              setMainSection('schedules');
+              setShowScheduleBuilder(true);
+            }}
+            className="h-9 px-3.5 text-xs font-semibold border border-[var(--navy)] text-[var(--navy)] bg-white hover:bg-blue-50 rounded-lg transition-colors"
+          >
+            + Upcoming Exam Schedule
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMainSection('plans');
+              setShowBuilder((v) => !v);
+            }}
+            className="h-9 px-4 text-xs font-semibold bg-[var(--navy)] text-white hover:bg-[#2a3d7a] rounded-lg transition-colors shadow-xs"
+          >
+            {mainSection === 'plans' && showBuilder ? 'Close Generator' : '+ Create Exam Plan'}
+          </button>
+        </div>
+      </div>
+
+      {/* Main Section Tabs */}
+      <div className="flex gap-2 border-b border-[var(--rule)] pb-2">
         <button
           type="button"
-          onClick={() => setShowBuilder((v) => !v)}
-          className="h-9 px-4 text-xs font-semibold bg-[var(--navy)] text-white hover:bg-[#2a3d7a] rounded-lg transition-colors shadow-xs shrink-0"
+          onClick={() => setMainSection('plans')}
+          className={`px-4 py-2 text-xs font-semibold rounded-lg ${
+            mainSection === 'plans' ? 'bg-[var(--navy)] text-white' : 'bg-white border border-[var(--rule)] text-slate-700'
+          }`}
         >
-          {showBuilder ? 'Close Generator' : '+ Create Exam Plan'}
+          Seating &amp; Invigilation Plans ({plans.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setMainSection('schedules')}
+          className={`px-4 py-2 text-xs font-semibold rounded-lg ${
+            mainSection === 'schedules' ? 'bg-[var(--navy)] text-white' : 'bg-white border border-[var(--rule)] text-slate-700'
+          }`}
+        >
+          Upcoming Exam Schedule ({schedules.length})
         </button>
       </div>
 
+      {mainSection === 'schedules' && renderUpcomingScheduleSection()}
+
       {/* Generator Wizard */}
-      {showBuilder && (
+      {mainSection === 'plans' && showBuilder && (
         <form onSubmit={handleGenerate} className="bg-white border border-[var(--rule)] rounded-xl p-5 shadow-2xs space-y-5">
           <div className="flex items-center justify-between border-b border-slate-100 pb-3">
             <h2 className="text-sm font-bold text-[var(--navy)]">Configure Exam Plan &amp; Auto-Generate</h2>
@@ -1146,7 +1693,7 @@ export default function ExamSeatingPlanner() {
       )}
 
       {/* Existing Plans Selector (Separate Year Filter) */}
-      {plans.length > 0 && (
+      {mainSection === 'plans' && plans.length > 0 && (
         <div className="bg-white border border-[var(--rule)] rounded-xl p-4 shadow-2xs flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
             <div className="flex items-center gap-1 mr-1">
@@ -1236,7 +1783,7 @@ export default function ExamSeatingPlanner() {
       )}
 
       {/* Plan Detail View */}
-      {planDetail?.plan && (
+      {mainSection === 'plans' && planDetail?.plan && (
         <div className="space-y-5">
           {Object.keys(cohortColorMap).length > 1 && (
             <div className="p-3 rounded-lg bg-amber-50 border border-amber-300 text-xs text-amber-950 font-medium">

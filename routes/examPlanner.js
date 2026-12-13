@@ -152,7 +152,7 @@ function getYearGroup(division, semester) {
 // ─── GET /api/exam-planner/meta ──────────────────────────────────────────────
 router.get('/meta', requireExamCoordinator, async (req, res) => {
   try {
-    const [divisionsRes, roomsRes, facultyRes] = await Promise.all([
+    const [divisionsRes, roomsRes, facultyRes, subjectsRes] = await Promise.all([
       pool.query(
         `SELECT division, current_semester AS semester, COUNT(*)::int AS student_count
          FROM students
@@ -172,6 +172,9 @@ router.get('/meta', requireExamCoordinator, async (req, res) => {
          JOIN users u ON u.id = f.user_id
          WHERE u.is_active = TRUE
          ORDER BY f.employee_id ASC`
+      ),
+      pool.query(
+        `SELECT id, code, name, semester FROM subjects ORDER BY semester ASC, code ASC`
       ),
     ]);
 
@@ -200,6 +203,7 @@ router.get('/meta', requireExamCoordinator, async (req, res) => {
       divisions: mappedDivisions,
       rooms: roomsRes.rows,
       faculty: facultyRes.rows,
+      subjects: subjectsRes.rows,
     });
   } catch (err) {
     console.error('[ExamPlanner] GET /meta error:', err.message);
@@ -858,6 +862,213 @@ router.delete('/plans/:id', requireExamCoordinator, async (req, res) => {
   } catch (err) {
     console.error('[ExamPlanner] DELETE /plans/:id error:', err.message);
     res.status(500).json({ error: 'Failed to delete exam plan' });
+  }
+});
+
+// ─── UPCOMING EXAM SCHEDULES (Created by Exam Coordinator Only) ──────────────
+router.get('/schedules', async (req, res) => {
+  try {
+    const isStudent = req.user.role === 'student';
+    const coordinator = isExamCoordinator(req.user);
+    const { year } = req.query;
+
+    const params = [];
+    const where = [];
+
+    if (!coordinator) {
+      where.push(`es.status = 'PUBLISHED'`);
+    }
+
+    let studentYear = null;
+    if (isStudent) {
+      const stRes = await pool.query(
+        `SELECT division, current_semester FROM students WHERE id = $1 OR user_id = $2 LIMIT 1`,
+        [req.user.student_id || null, req.user.id]
+      );
+      if (stRes.rows[0]) {
+        studentYear = getYearGroup(stRes.rows[0].division, stRes.rows[0].current_semester);
+        params.push(studentYear);
+        where.push(`es.year_group = $${params.length}`);
+      }
+    } else if (year && ['SE', 'TE', 'BE'].includes(String(year).toUpperCase())) {
+      params.push(String(year).toUpperCase());
+      where.push(`es.year_group = $${params.length}`);
+    }
+
+    const whereClause = where.length > 0 ? `WHERE ${where.join(' AND ')}` : '';
+    const result = await pool.query(
+      `SELECT es.*, u.name AS created_by_name
+       FROM exam_schedules es
+       LEFT JOIN users u ON u.id = es.created_by
+       ${whereClause}
+       ORDER BY es.exam_date ASC, es.start_time ASC, es.year_group ASC, es.id ASC`,
+      params
+    );
+
+    res.json({
+      schedules: result.rows,
+      student_year: studentYear,
+      can_manage_schedule: coordinator,
+    });
+  } catch (err) {
+    console.error('[ExamPlanner] GET /schedules error:', err.message);
+    res.status(500).json({ error: 'Failed to load upcoming exam schedules' });
+  }
+});
+
+router.post('/schedules', requireExamCoordinator, async (req, res) => {
+  const client = await pool.connect();
+  try {
+    const body = req.body || {};
+    const {
+      title,
+      exam_type = 'UT1',
+      year_group,
+      academic_year = '2026-27',
+      status = 'DRAFT',
+      entries,
+      subject_name,
+      subject_code,
+      exam_date,
+      start_time,
+      end_time,
+      notes,
+    } = body;
+
+    const cleanYear = String(year_group || '').trim().toUpperCase();
+    const validYears = ['SE', 'TE', 'BE'];
+    const validTypes = ['UT1', 'UT2', 'MOCK', 'INSEM', 'ENDSEM', 'PRACTICAL'];
+    const targetStatus = status === 'PUBLISHED' ? 'PUBLISHED' : 'DRAFT';
+
+    if (!title || !String(title).trim()) {
+      return res.status(400).json({ error: 'Schedule title is required.' });
+    }
+    if (!validYears.includes(cleanYear)) {
+      return res.status(400).json({ error: 'Valid year_group (SE, TE, or BE) is required.' });
+    }
+    if (!validTypes.includes(exam_type)) {
+      return res.status(400).json({ error: 'Invalid exam_type.' });
+    }
+
+    const rawEntries = Array.isArray(entries) && entries.length > 0
+      ? entries
+      : [{ subject_name, subject_code, exam_date, start_time, end_time, notes }];
+
+    for (let idx = 0; idx < rawEntries.length; idx += 1) {
+      const e = rawEntries[idx] || {};
+      if (!e.subject_name || !String(e.subject_name).trim() || !e.exam_date || !e.start_time || !e.end_time) {
+        return res.status(400).json({
+          error: `Paper row ${idx + 1}: subject_name, exam_date, start_time, and end_time are required.`,
+        });
+      }
+      const sMins = parseTimeToMinutes(String(e.start_time));
+      const eMins = parseTimeToMinutes(String(e.end_time));
+      if (sMins === null || eMins === null || sMins >= eMins) {
+        return res.status(400).json({
+          error: `Paper row ${idx + 1}: end_time must be after start_time.`,
+        });
+      }
+    }
+
+    await client.query('BEGIN');
+    const created = [];
+    for (const e of rawEntries) {
+      const ins = await client.query(
+        `INSERT INTO exam_schedules
+           (title, exam_type, year_group, academic_year, subject_name, subject_code, exam_date, start_time, end_time, notes, status, created_by)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+         RETURNING *`,
+        [
+          String(title).trim(),
+          exam_type,
+          cleanYear,
+          String(academic_year || '2026-27').trim(),
+          String(e.subject_name).trim(),
+          e.subject_code ? String(e.subject_code).trim() : null,
+          String(e.exam_date).slice(0, 10),
+          String(e.start_time).trim(),
+          String(e.end_time).trim(),
+          e.notes ? String(e.notes).trim() : null,
+          targetStatus,
+          req.user.id,
+        ]
+      );
+      created.push(ins.rows[0]);
+    }
+    await client.query('COMMIT');
+
+    res.status(201).json({ schedules: created });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    console.error('[ExamPlanner] POST /schedules error:', err.message);
+    res.status(500).json({ error: 'Failed to create upcoming exam schedule' });
+  } finally {
+    client.release();
+  }
+});
+
+router.patch('/schedules/:id', requireExamCoordinator, async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const existingRes = await pool.query(`SELECT * FROM exam_schedules WHERE id = $1`, [id]);
+    if (existingRes.rows.length === 0) {
+      return res.status(404).json({ error: 'Exam schedule entry not found.' });
+    }
+    const prev = existingRes.rows[0];
+    const body = req.body || {};
+
+    const nextStatus = body.status ? (body.status === 'PUBLISHED' ? 'PUBLISHED' : 'DRAFT') : prev.status;
+    const nextStart = body.start_time !== undefined ? String(body.start_time).trim() : prev.start_time;
+    const nextEnd = body.end_time !== undefined ? String(body.end_time).trim() : prev.end_time;
+    const sMins = parseTimeToMinutes(nextStart);
+    const eMins = parseTimeToMinutes(nextEnd);
+    if (sMins === null || eMins === null || sMins >= eMins) {
+      return res.status(400).json({ error: 'Valid start_time and end_time required (end_time must be after start_time).' });
+    }
+
+    const updated = await pool.query(
+      `UPDATE exam_schedules
+       SET title = $1,
+           subject_name = $2,
+           subject_code = $3,
+           exam_date = $4,
+           start_time = $5,
+           end_time = $6,
+           notes = $7,
+           status = $8,
+           updated_at = NOW()
+       WHERE id = $9
+       RETURNING *`,
+      [
+        body.title !== undefined ? String(body.title).trim() : prev.title,
+        body.subject_name !== undefined ? String(body.subject_name).trim() : prev.subject_name,
+        body.subject_code !== undefined ? (body.subject_code ? String(body.subject_code).trim() : null) : prev.subject_code,
+        body.exam_date !== undefined ? String(body.exam_date).slice(0, 10) : prev.exam_date,
+        nextStart,
+        nextEnd,
+        body.notes !== undefined ? (body.notes ? String(body.notes).trim() : null) : prev.notes,
+        nextStatus,
+        id,
+      ]
+    );
+    res.json({ schedule: updated.rows[0] });
+  } catch (err) {
+    console.error('[ExamPlanner] PATCH /schedules/:id error:', err.message);
+    res.status(500).json({ error: 'Failed to update exam schedule' });
+  }
+});
+
+router.delete('/schedules/:id', requireExamCoordinator, async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const del = await pool.query(`DELETE FROM exam_schedules WHERE id = $1 RETURNING id`, [id]);
+    if (del.rows.length === 0) {
+      return res.status(404).json({ error: 'Exam schedule entry not found.' });
+    }
+    res.json({ success: true });
+  } catch (err) {
+    console.error('[ExamPlanner] DELETE /schedules/:id error:', err.message);
+    res.status(500).json({ error: 'Failed to delete exam schedule' });
   }
 });
 
