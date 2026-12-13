@@ -118,7 +118,6 @@ const roleNav = {
       group: 'Clubs & Co-Curricular',
       items: [
         { to: '/student/clubs',       label: 'Club Activities',       icon: Icons.clubs },
-        { to: '/student/bookings',    label: 'Room & Kit Bookings',   icon: Icons.results },
         { to: '/student/magazine',    label: 'Newsletter',            icon: Icons.magazines },
       ],
     },
@@ -212,7 +211,6 @@ const PAGE_TITLES = {
   '/student/feedback': 'TE Mid-Sem Feedback Form',
   '/student/attendance': 'My Daily & Monthly Attendance',
   '/student/lab-tracker': 'Lab Work & Term-Work Tracker',
-  '/student/bookings': 'Room, Hall & Kit Bookings',
   '/student/exam-seating': 'My Exam Seating & Hall Allocation',
   '/faculty': 'Faculty Portal & Overview',
   '/faculty/attendance': 'Classroom Attendance (PWA)',

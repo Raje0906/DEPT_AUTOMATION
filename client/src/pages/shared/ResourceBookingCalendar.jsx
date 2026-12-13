@@ -4,18 +4,17 @@ import { useAuth } from '../../contexts/AuthContext';
 import toast from 'react-hot-toast';
 
 const CATEGORIES = [
-  { key: 'ALL', label: 'All Resources' },
+  { key: 'ALL', label: 'All Rooms & Halls' },
   { key: 'CLASSROOM', label: 'Classrooms' },
   { key: 'LAB', label: 'Computer Labs' },
   { key: 'SEMINAR_HALL', label: 'Seminar Halls' },
-  { key: 'HARDWARE_KIT', label: 'Hardware Kits' },
 ];
 
 const PURPOSES = [
   { key: 'EXTRA_LECTURE', label: 'Extra Lecture' },
   { key: 'CLUB_EVENT', label: 'Club Event' },
   { key: 'WORKSHOP', label: 'Workshop / Seminar' },
-  { key: 'PROJECT_LAB', label: 'Project Lab / Hardware' },
+  { key: 'PROJECT_LAB', label: 'Project Lab Session' },
   { key: 'EXAM', label: 'Exam / Test' },
   { key: 'MEETING', label: 'Department Meeting' },
 ];
@@ -24,7 +23,6 @@ const CATEGORY_BADGE = {
   CLASSROOM: 'bg-blue-50 text-blue-800 border-blue-200',
   LAB: 'bg-indigo-50 text-indigo-800 border-indigo-200',
   SEMINAR_HALL: 'bg-purple-50 text-purple-800 border-purple-200',
-  HARDWARE_KIT: 'bg-amber-50 text-amber-900 border-amber-200',
 };
 
 const STATUS_BADGE = {
@@ -216,7 +214,7 @@ export default function ResourceBookingCalendar() {
             Classroom, Lab &amp; Seminar Hall Booking Calendar
           </h1>
           <p className="text-xs sm:text-sm text-slate-600 mt-1">
-            Shared clash-free scheduling for classrooms, computer labs, seminar halls, and department hardware kits.
+            Shared clash-free scheduling for classrooms, computer labs, and seminar halls.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -226,7 +224,7 @@ export default function ResourceBookingCalendar() {
               onClick={() => setShowResourceModal(true)}
               className="h-9 px-3.5 text-xs font-semibold border border-[var(--rule)] bg-white text-slate-700 hover:bg-slate-50 rounded-lg transition-colors"
             >
-              + Add Room / Kit
+              + Add Room / Hall
             </button>
           )}
           <button
@@ -351,7 +349,7 @@ export default function ResourceBookingCalendar() {
                     </div>
 
                     <p className="text-xs text-slate-600">
-                      {r.category === 'HARDWARE_KIT' ? `Units: ${r.capacity}` : `Capacity: ${r.capacity} seats`}
+                      Capacity: {r.capacity} seats
                       {r.specs ? ` · ${r.specs}` : ''}
                     </p>
 
@@ -401,7 +399,7 @@ export default function ResourceBookingCalendar() {
 
           {filteredBookings.length === 0 ? (
             <p className="text-xs text-slate-500 py-6 text-center">
-              No room, lab, hall, or hardware kit bookings on {selectedDate}.
+              No room, lab, or seminar hall bookings on {selectedDate}.
             </p>
           ) : (
             <div className="space-y-2.5">
@@ -497,7 +495,7 @@ export default function ResourceBookingCalendar() {
           <div className="bg-white rounded-xl shadow-xl border border-slate-200 w-full max-w-lg p-6 space-y-4 max-h-[90vh] overflow-y-auto">
             <div className="flex items-start justify-between border-b border-slate-100 pb-3">
               <div>
-                <h2 className="text-base font-bold text-[var(--navy)]">Book Classroom, Lab, Hall or Kit</h2>
+                <h2 className="text-base font-bold text-[var(--navy)]">Book Classroom, Lab, or Seminar Hall</h2>
                 <p className="text-xs text-slate-500">Automatically checks overlapping bookings and regular timetable slots.</p>
               </div>
               <button type="button" onClick={() => setShowBookingModal(false)} className="text-slate-400 hover:text-slate-700 text-sm font-bold">
@@ -520,7 +518,7 @@ export default function ResourceBookingCalendar() {
                   className="input-field h-9 text-xs"
                   required
                 >
-                  <option value="">Select room, lab, hall, or kit</option>
+                  <option value="">Select room, lab, or seminar hall</option>
                   {availability.map((r) => (
                     <option key={r.id} value={r.id}>
                       [{r.category.replace('_', ' ')}] {r.name} ({r.code})
@@ -668,7 +666,7 @@ export default function ResourceBookingCalendar() {
         <div className="fixed inset-0 bg-slate-900/45 backdrop-blur-[2px] z-50 flex items-center justify-center p-4">
           <div className="bg-white rounded-xl shadow-xl border border-slate-200 w-full max-w-md p-6 space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h2 className="text-base font-bold text-[var(--navy)]">Add Department Resource</h2>
+              <h2 className="text-base font-bold text-[var(--navy)]">Add Room / Hall</h2>
               <button type="button" onClick={() => setShowResourceModal(false)} className="text-slate-400 hover:text-slate-700 text-sm font-bold">
                 ✕
               </button>
@@ -682,7 +680,7 @@ export default function ResourceBookingCalendar() {
                     required
                     value={resForm.name}
                     onChange={(e) => setResForm((f) => ({ ...f, name: e.target.value }))}
-                    placeholder="e.g., Robotics Kit Set B"
+                    placeholder="e.g., Classroom 401"
                     className="input-field h-9 text-xs"
                   />
                 </div>
@@ -693,7 +691,7 @@ export default function ResourceBookingCalendar() {
                     required
                     value={resForm.code}
                     onChange={(e) => setResForm((f) => ({ ...f, code: e.target.value }))}
-                    placeholder="e.g., KIT-ROBO-B"
+                    placeholder="e.g., CR-401"
                     className="input-field h-9 text-xs"
                   />
                 </div>
@@ -709,11 +707,10 @@ export default function ResourceBookingCalendar() {
                     <option value="CLASSROOM">Classroom</option>
                     <option value="LAB">Computer Lab</option>
                     <option value="SEMINAR_HALL">Seminar Hall</option>
-                    <option value="HARDWARE_KIT">Hardware Kit</option>
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Capacity / Qty</label>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Capacity (Seats)</label>
                   <input
                     type="number"
                     min={1}
@@ -729,7 +726,7 @@ export default function ResourceBookingCalendar() {
                   type="text"
                   value={resForm.location}
                   onChange={(e) => setResForm((f) => ({ ...f, location: e.target.value }))}
-                  placeholder="e.g., 5th Floor, Project Lab Store"
+                  placeholder="e.g., 4th Floor, Academic Block"
                   className="input-field h-9 text-xs"
                 />
               </div>
@@ -739,7 +736,7 @@ export default function ResourceBookingCalendar() {
                   type="text"
                   value={resForm.specs}
                   onChange={(e) => setResForm((f) => ({ ...f, specs: e.target.value }))}
-                  placeholder="e.g., Arduino Mega, Motor Drivers, LiPo Chargers"
+                  placeholder="e.g., Projector, Smart Board, 65 Seats"
                   className="input-field h-9 text-xs"
                 />
               </div>

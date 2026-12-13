@@ -138,7 +138,6 @@ export default function App() {
             <Route path="/student/feedback" element={<StudentLayout><StudentFeedback /></StudentLayout>} />
             <Route path="/student/attendance" element={<StudentLayout><StudentAttendance /></StudentLayout>} />
             <Route path="/student/lab-tracker" element={<StudentLayout><StudentLabTracker /></StudentLayout>} />
-            <Route path="/student/bookings" element={<StudentLayout><ResourceBookingCalendar /></StudentLayout>} />
             <Route path="/student/exam-seating" element={<StudentLayout><ExamSeatingPlanner /></StudentLayout>} />
 
             {/* Faculty */}

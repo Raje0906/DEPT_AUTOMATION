@@ -9,14 +9,14 @@ const {
 } = require('../services/bookingService');
 
 const router = express.Router();
-router.use(verifyToken);
+router.use(verifyToken, requireRole('faculty', 'hod'));
 
 // ─── GET /api/bookings/resources ─────────────────────────────────────────────
 router.get('/resources', async (req, res) => {
   try {
     const [resourcesRes, clubsRes, divisionsRes] = await Promise.all([
       pool.query(
-        `SELECT * FROM department_resources WHERE is_active = TRUE ORDER BY category ASC, code ASC`
+        `SELECT * FROM department_resources WHERE is_active = TRUE AND category <> 'HARDWARE_KIT' ORDER BY category ASC, code ASC`
       ),
       pool.query(`SELECT id, name, code, category FROM clubs ORDER BY name ASC`),
       pool.query(
@@ -45,9 +45,9 @@ router.post('/resources', requireRole('hod', 'faculty'), async (req, res) => {
     if (!name || !code || !category) {
       return res.status(400).json({ error: 'name, code, and category are required.' });
     }
-    const validCategories = ['CLASSROOM', 'LAB', 'SEMINAR_HALL', 'HARDWARE_KIT'];
+    const validCategories = ['CLASSROOM', 'LAB', 'SEMINAR_HALL'];
     if (!validCategories.includes(category)) {
-      return res.status(400).json({ error: 'Invalid resource category.' });
+      return res.status(400).json({ error: 'Invalid resource category. Only rooms, labs, and seminar halls are allowed.' });
     }
 
     const result = await pool.query(
@@ -75,7 +75,7 @@ router.get('/availability', async (req, res) => {
     }
 
     const [resourcesRes, bookingsRes, slotsRes] = await Promise.all([
-      pool.query(`SELECT * FROM department_resources WHERE is_active = TRUE ORDER BY category, code`),
+      pool.query(`SELECT * FROM department_resources WHERE is_active = TRUE AND category <> 'HARDWARE_KIT' ORDER BY category, code`),
       pool.query(
         `SELECT rb.*, u.name AS booked_by_name
          FROM resource_bookings rb
@@ -160,7 +160,7 @@ router.get('/', async (req, res) => {
       JOIN department_resources dr ON dr.id = rb.resource_id
       JOIN users u ON u.id = rb.booked_by_user_id
       LEFT JOIN clubs c ON c.id = rb.club_id
-      WHERE 1=1
+      WHERE dr.category <> 'HARDWARE_KIT'
     `;
 
     if (date) {
@@ -254,11 +254,11 @@ router.post('/', async (req, res) => {
     }
 
     const resLookup = await pool.query(
-      `SELECT * FROM department_resources WHERE id = $1 AND is_active = TRUE`,
+      `SELECT * FROM department_resources WHERE id = $1 AND is_active = TRUE AND category <> 'HARDWARE_KIT'`,
       [Number(resource_id)]
     );
     if (resLookup.rows.length === 0) {
-      return res.status(404).json({ error: 'Resource not found.' });
+      return res.status(404).json({ error: 'Room or lab resource not found.' });
     }
     const resource = resLookup.rows[0];
 
