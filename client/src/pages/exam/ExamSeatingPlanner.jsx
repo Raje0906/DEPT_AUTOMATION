@@ -1228,6 +1228,11 @@ export default function ExamSeatingPlanner() {
       {/* Plan Detail View */}
       {planDetail?.plan && (
         <div className="space-y-5">
+          {Object.keys(cohortColorMap).length > 1 && (
+            <div className="p-3 rounded-lg bg-amber-50 border border-amber-300 text-xs text-amber-950 font-medium">
+              Note: This is an older demo plan mixing {Object.keys(cohortColorMap).join(' & ')} from before year separation was enabled. New plans keep TE, SE, and BE strictly in separate rooms (you can delete this old plan using the Delete button above).
+            </div>
+          )}
           {/* KPI Summary Strip */}
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
             <div className="bg-white border border-[var(--rule)] rounded-xl p-4 shadow-2xs">

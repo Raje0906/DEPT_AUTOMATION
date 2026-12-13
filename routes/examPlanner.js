@@ -478,15 +478,24 @@ router.post('/plans/generate', requireExamCoordinator, async (req, res) => {
       });
     }
 
-    // Check Room & Lab Bookings for any overlapping confirmed booking on that date/time
-    const bookingClashRes = await pool.query(
-      `SELECT rb.title, rb.start_time, rb.end_time, dr.code AS room_code, u.name AS booked_by_name
-       FROM resource_bookings rb
-       JOIN department_resources dr ON dr.id = rb.resource_id
-       JOIN users u ON u.id = rb.booked_by_user_id
-       WHERE dr.code = ANY($1) AND rb.booking_date = $2 AND rb.status <> 'CANCELLED'`,
-      [requestedCodes, exam_date]
-    );
+    // Check Room & Lab Bookings + existing Exam Plans for overlapping room use at the same date & time
+    const [bookingClashRes, examRoomClashRes] = await Promise.all([
+      pool.query(
+        `SELECT rb.title, rb.start_time, rb.end_time, dr.code AS room_code, u.name AS booked_by_name
+         FROM resource_bookings rb
+         JOIN department_resources dr ON dr.id = rb.resource_id
+         JOIN users u ON u.id = rb.booked_by_user_id
+         WHERE dr.code = ANY($1) AND rb.booking_date = $2 AND rb.status <> 'CANCELLED'`,
+        [requestedCodes, exam_date]
+      ),
+      pool.query(
+        `SELECT id, title, divisions, start_time, end_time, rooms
+         FROM exam_plans
+         WHERE exam_date = $1`,
+        [exam_date]
+      ),
+    ]);
+
     const conflictingBooking = bookingClashRes.rows.find((b) =>
       timesOverlap(start_time, end_time, b.start_time, b.end_time)
     );
@@ -494,6 +503,20 @@ router.post('/plans/generate', requireExamCoordinator, async (req, res) => {
       return res.status(409).json({
         error: `Room ${conflictingBooking.room_code} is already booked in Room & Lab Bookings for "${conflictingBooking.title}" (${conflictingBooking.start_time}–${conflictingBooking.end_time}) by ${conflictingBooking.booked_by_name}.`,
       });
+    }
+
+    const reqSet = new Set(requestedCodes.map((c) => c.toUpperCase()));
+    for (const ep of examRoomClashRes.rows) {
+      if (!timesOverlap(start_time, end_time, ep.start_time, ep.end_time)) continue;
+      const overlapRoom = (ep.rooms || []).find((rm) =>
+        reqSet.has(String(rm.room_no || rm.code || '').trim().toUpperCase())
+      );
+      if (overlapRoom) {
+        const rmCode = overlapRoom.room_no || overlapRoom.code;
+        return res.status(409).json({
+          error: `Room ${rmCode} is already assigned to "${ep.title}" (${ep.start_time}–${ep.end_time}). TE, SE, and BE cannot share the same room at the same time.`,
+        });
+      }
     }
 
     const [studentsRes, schedCtx] = await Promise.all([
