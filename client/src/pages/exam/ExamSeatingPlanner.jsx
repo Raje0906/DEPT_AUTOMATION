@@ -313,7 +313,9 @@ export default function ExamSeatingPlanner() {
       })
       .catch(() => {
         if (!active) return;
-        setScheduleSubjects([]);
+        setScheduleSubjects(
+          (meta.subjects || []).filter((sub) => Number(sub.semester) === Number(schedForm.semester))
+        );
       })
       .finally(() => {
         if (active) setLoadingScheduleSubjects(false);
@@ -321,7 +323,7 @@ export default function ExamSeatingPlanner() {
     return () => {
       active = false;
     };
-  }, [canManageExamPlan, schedForm.year_group, schedForm.semester]);
+  }, [canManageExamPlan, showScheduleBuilder, schedForm.year_group, schedForm.semester, meta.subjects]);
 
   const handleYearChange = (nextYear) => {
     setSelectedYear(nextYear);

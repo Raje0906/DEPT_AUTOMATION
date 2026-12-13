@@ -1608,6 +1608,26 @@ async function runMigrations() {
       CREATE INDEX IF NOT EXISTS idx_att_records_student_sess ON attendance_records (student_id, session_id);
       CREATE INDEX IF NOT EXISTS idx_att_sessions_div_ay_date ON attendance_sessions (LOWER(TRIM(division)), academic_year, session_date);
       CREATE INDEX IF NOT EXISTS idx_att_monthly_lookup ON student_monthly_attendance (student_id, academic_year, session_type, semester);
+
+      -- Ensure BE (Semester 7 & 8) SPPU Computer Engineering subjects exist in DB
+      INSERT INTO subjects (name, code, semester, credits, department, max_cie, max_practical, max_end_sem, has_practical, subject_type)
+      VALUES
+        ('Design and Analysis of Algorithms', '410241', 7, 3, 'Computer Engineering', 30, 0, 70, FALSE, 'theory'),
+        ('Machine Learning', '410242', 7, 3, 'Computer Engineering', 30, 0, 70, FALSE, 'theory'),
+        ('Blockchain Technology', '410243', 7, 3, 'Computer Engineering', 30, 0, 70, FALSE, 'theory'),
+        ('Elective III - Pervasive Computing / Cyber Security', '410244', 7, 3, 'Computer Engineering', 30, 0, 70, FALSE, 'theory'),
+        ('Elective IV - Information Retrieval / Software Testing', '410245', 7, 3, 'Computer Engineering', 30, 0, 70, FALSE, 'theory'),
+        ('Laboratory Practice III', '410246', 7, 2, 'Computer Engineering', 0, 25, 0, TRUE, 'practical'),
+        ('Laboratory Practice IV', '410247', 7, 2, 'Computer Engineering', 0, 25, 0, TRUE, 'practical'),
+        ('Project Stage - I', '410248', 7, 2, 'Computer Engineering', 0, 50, 0, TRUE, 'practical'),
+        ('High Performance Computing', '410250', 8, 3, 'Computer Engineering', 30, 0, 70, FALSE, 'theory'),
+        ('Deep Learning', '410251', 8, 3, 'Computer Engineering', 30, 0, 70, FALSE, 'theory'),
+        ('Elective V - Natural Language Processing', '410252', 8, 3, 'Computer Engineering', 30, 0, 70, FALSE, 'theory'),
+        ('Elective VI - Pattern Recognition', '410253', 8, 3, 'Computer Engineering', 30, 0, 70, FALSE, 'theory'),
+        ('Laboratory Practice V', '410254', 8, 2, 'Computer Engineering', 0, 25, 0, TRUE, 'practical'),
+        ('Laboratory Practice VI', '410255', 8, 2, 'Computer Engineering', 0, 25, 0, TRUE, 'practical'),
+        ('Project Stage - II', '410256', 8, 6, 'Computer Engineering', 0, 50, 0, TRUE, 'practical')
+      ON CONFLICT (code) DO NOTHING;
     `);
 
     await client.query('COMMIT');
