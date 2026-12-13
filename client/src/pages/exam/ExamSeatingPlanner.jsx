@@ -53,8 +53,9 @@ export default function ExamSeatingPlanner() {
   const canManageExamPlan = isExamCoordinator(user);
   const isRegularTeacher = isStaff && !canManageExamPlan;
 
-  const [meta, setMeta] = useState({ divisions: [], rooms: [], faculty: [] });
+  const [meta, setMeta] = useState({ years: [], divisions: [], rooms: [], faculty: [] });
   const [plans, setPlans] = useState([]);
+  const [planYearFilter, setPlanYearFilter] = useState('ALL');
   const [selectedPlanId, setSelectedPlanId] = useState(null);
   const [planDetail, setPlanDetail] = useState(null);
   const [activeRoom, setActiveRoom] = useState('');
@@ -85,7 +86,7 @@ export default function ExamSeatingPlanner() {
     end_time: '11:30',
     invigilators_per_room: 1,
     publish: true,
-    divisions: [],
+    year: 'TE',
     rooms: [],
   });
 
@@ -122,15 +123,10 @@ export default function ExamSeatingPlanner() {
       if (canManageExamPlan) {
         setMeta(metaRes.data);
         setForm((prev) => {
-          if (prev.divisions.length > 0 || prev.rooms.length > 0) return prev;
-          const divs = metaRes.data.divisions || [];
-          const teDivs = divs
-            .filter((d) => (d.year_group || getYearGroup(d.division, d.semester)) === 'TE' && d.division.toUpperCase().startsWith('TE'))
-            .map((d) => d.division);
-          const defaultYear = teDivs.length > 0 ? 'TE' : (divs[0]?.year_group || 'SE');
-          const defaultDivs = teDivs.length > 0
-            ? teDivs
-            : divs.filter((d) => (d.year_group || getYearGroup(d.division, d.semester)) === defaultYear).map((d) => d.division);
+          if (prev.rooms.length > 0) return prev;
+          const years = metaRes.data.years || [];
+          const hasTe = years.some((y) => y.year === 'TE') || (metaRes.data.divisions || []).some((d) => getYearGroup(d.division, d.semester) === 'TE');
+          const defaultYear = hasTe ? 'TE' : (years[0]?.year || 'SE');
           setSelectedYear(defaultYear);
           const classrooms = (metaRes.data.rooms || []).filter((r) => r.category === 'CLASSROOM').slice(0, 3);
           const defaultRooms = classrooms.map((r) => ({
@@ -142,7 +138,7 @@ export default function ExamSeatingPlanner() {
           return {
             ...prev,
             title: `${defaultYear} Unit Test 1 — Paper 1`,
-            divisions: defaultDivs,
+            year: defaultYear,
             rooms: defaultRooms,
           };
         });
@@ -209,17 +205,28 @@ export default function ExamSeatingPlanner() {
 
   const handleYearChange = (nextYear) => {
     setSelectedYear(nextYear);
-    const matchingDivs = (meta.divisions || [])
-      .filter((d) => (d.year_group || getYearGroup(d.division, d.semester)) === nextYear)
-      .map((d) => d.division);
     setForm((prev) => ({
       ...prev,
       title: /^(SE|TE|BE)\s+Unit Test 1/i.test(prev.title)
         ? `${nextYear} Unit Test 1 — Paper 1`
         : prev.title,
-      divisions: matchingDivs,
+      year: nextYear,
     }));
   };
+
+  const yearOptions = useMemo(() => {
+    if (Array.isArray(meta.years) && meta.years.length > 0) {
+      return meta.years;
+    }
+    const counts = new Map();
+    for (const d of meta.divisions || []) {
+      const yg = d.year_group || getYearGroup(d.division, d.semester);
+      counts.set(yg, (counts.get(yg) || 0) + Number(d.student_count || 0));
+    }
+    return YEAR_GROUPS
+      .filter((yg) => counts.has(yg.key))
+      .map((yg) => ({ year: yg.key, label: yg.label, student_count: counts.get(yg.key) }));
+  }, [meta.years, meta.divisions]);
 
   const requiredRoomCategory = form.exam_type === 'PRACTICAL' ? 'LAB' : 'CLASSROOM';
 
@@ -246,11 +253,9 @@ export default function ExamSeatingPlanner() {
   };
 
   const totalSelectedStudents = useMemo(() => {
-    const selected = new Set(form.divisions);
-    return (meta.divisions || [])
-      .filter((d) => selected.has(d.division))
-      .reduce((acc, d) => acc + Number(d.student_count || 0), 0);
-  }, [meta.divisions, form.divisions]);
+    const match = yearOptions.find((y) => y.year === selectedYear);
+    return Number(match?.student_count || 0);
+  }, [yearOptions, selectedYear]);
 
   const totalConfiguredCapacity = useMemo(() => {
     return form.rooms.reduce(
@@ -299,8 +304,8 @@ export default function ExamSeatingPlanner() {
 
   const handleGenerate = async (e) => {
     e.preventDefault();
-    if (form.divisions.length === 0 || form.rooms.length === 0) {
-      toast.error('Select at least one year and one room.');
+    if (!selectedYear || form.rooms.length === 0) {
+      toast.error('Select a year (SE, TE, or BE) and at least one room.');
       return;
     }
     const perRoom = Math.max(1, Number(form.invigilators_per_room) || 1);
@@ -320,7 +325,15 @@ export default function ExamSeatingPlanner() {
     setGenerating(true);
     try {
       const res = await api.post('/exam-planner/plans/generate', {
-        ...form,
+        title: form.title,
+        exam_type: form.exam_type,
+        exam_date: form.exam_date,
+        start_time: form.start_time,
+        end_time: form.end_time,
+        invigilators_per_room: form.invigilators_per_room,
+        publish: form.publish,
+        year: selectedYear,
+        rooms: form.rooms,
         manual_invigilators,
       });
       toast.success(
@@ -449,7 +462,7 @@ export default function ExamSeatingPlanner() {
 
   const exportSeatingCsv = () => {
     if (!planDetail?.seating?.length) return;
-    const headers = ['Room', 'Seat', 'Row', 'Col', 'Roll No', 'PRN', 'Student Name', 'Division', 'Semester'];
+    const headers = ['Room', 'Seat', 'Row', 'Col', 'Roll No', 'PRN', 'Student Name', 'Year', 'Semester'];
     const rows = planDetail.seating.map((s) => [
       s.room_no,
       s.seat_label,
@@ -458,7 +471,7 @@ export default function ExamSeatingPlanner() {
       s.roll_no,
       s.enrollment_no || '',
       `"${String(s.student_name || '').replace(/"/g, '""')}"`,
-      s.division,
+      getYearGroup(s.division, s.semester),
       s.semester,
     ]);
     const csv = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
@@ -473,12 +486,20 @@ export default function ExamSeatingPlanner() {
 
   const cohortColorMap = useMemo(() => {
     const map = {};
-    const divs = Array.from(new Set((planDetail?.seating || []).map((s) => s.division)));
-    divs.forEach((d, idx) => {
-      map[d] = COHORT_COLORS[idx % COHORT_COLORS.length];
+    const years = Array.from(new Set((planDetail?.seating || []).map((s) => getYearGroup(s.division, s.semester))));
+    years.forEach((y, idx) => {
+      map[y] = COHORT_COLORS[idx % COHORT_COLORS.length];
     });
     return map;
   }, [planDetail]);
+
+  const filteredPlans = useMemo(() => {
+    if (planYearFilter === 'ALL') return plans;
+    return plans.filter((p) => {
+      const planYears = Array.from(new Set((p.divisions || []).map((d) => getYearGroup(d, null))));
+      return planYears.includes(planYearFilter);
+    });
+  }, [plans, planYearFilter]);
 
   const activeRoomSeats = useMemo(() => {
     const all = (planDetail?.seating || []).filter((s) => s.room_no === activeRoom);
@@ -529,11 +550,11 @@ export default function ExamSeatingPlanner() {
                       Room {p.my_seat.room_no} · Seat {p.my_seat.seat_label}
                     </div>
                     <div className="text-[11px] text-emerald-800">
-                      Bench Row {p.my_seat.bench_row}, Column {p.my_seat.bench_col} · Roll No: {p.my_seat.roll_no} ({p.my_seat.division})
+                      Bench Row {p.my_seat.bench_row}, Column {p.my_seat.bench_col} · Roll No: {p.my_seat.roll_no} ({getYearGroup(p.my_seat.division, p.my_seat.semester)})
                     </div>
                   </div>
                 ) : (
-                  <p className="text-xs text-slate-500">Your division is not included in this exam plan.</p>
+                  <p className="text-xs text-slate-500">Your year is not included in this exam plan.</p>
                 )}
               </div>
             ))}
@@ -605,7 +626,7 @@ export default function ExamSeatingPlanner() {
                     </div>
                     <div className="flex flex-wrap items-center justify-between gap-1 pt-2 border-t border-slate-200/80 text-[11px]">
                       <span className="text-slate-600">
-                        {duty.room_divisions?.length > 0 ? duty.room_divisions.join(', ') : 'Assigned Hall'} ({duty.room_student_count || 0} students)
+                        {duty.room_years?.length > 0 ? `Year: ${duty.room_years.join(', ')}` : 'Assigned Hall'} ({duty.room_student_count || 0} students)
                       </span>
                       <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold text-[10px]">
                         {String(duty.duty_role || 'INVIGILATOR').replace('_', ' ')}
@@ -683,7 +704,7 @@ export default function ExamSeatingPlanner() {
                         <th className="px-4 py-2.5 text-left">Roll No</th>
                         <th className="px-4 py-2.5 text-left">PRN</th>
                         <th className="px-4 py-2.5 text-left">Student Name</th>
-                        <th className="px-4 py-2.5 text-left">Division</th>
+                        <th className="px-4 py-2.5 text-left">Year</th>
                         <th className="px-4 py-2.5 text-left">Semester</th>
                       </tr>
                     </thead>
@@ -702,8 +723,8 @@ export default function ExamSeatingPlanner() {
                             <td className="px-4 py-2.5 font-mono text-slate-500">{seat.enrollment_no || '—'}</td>
                             <td className="px-4 py-2.5 font-medium text-slate-900">{seat.student_name}</td>
                             <td className="px-4 py-2.5">
-                              <span className={`px-2 py-0.5 rounded border text-[10px] font-semibold ${cohortColorMap[seat.division] || 'bg-slate-50 border-slate-200 text-slate-700'}`}>
-                                {seat.division}
+                              <span className={`px-2 py-0.5 rounded border text-[10px] font-semibold ${cohortColorMap[getYearGroup(seat.division, seat.semester)] || 'bg-slate-50 border-slate-200 text-slate-700'}`}>
+                                {getYearGroup(seat.division, seat.semester)}
                               </span>
                             </td>
                             <td className="px-4 py-2.5 font-mono text-slate-600">Sem {seat.semester}</td>
@@ -739,7 +760,7 @@ export default function ExamSeatingPlanner() {
             Automated Invigilation &amp; Exam Seating Planner
           </h1>
           <p className="text-xs sm:text-sm text-slate-600 mt-1">
-            Create year-wise seating plans and select invigilators from teachers who are free during the exam slot.
+            Keep SE, TE, and BE exams separate (no divisions), default 1 bench per student, and select invigilators from free teachers.
           </p>
         </div>
         <button
@@ -818,31 +839,26 @@ export default function ExamSeatingPlanner() {
             </div>
           </div>
 
-          {/* Year Selector (One Year at a Time: SE, TE, or BE) */}
+          {/* Year Selector (Separate: SE, TE, or BE — no divisions) */}
           <div className="space-y-2">
             <label className="block text-[11px] font-bold uppercase text-slate-500">
-              1. Select Year (One Year at a Time)
+              1. Select Year (TE &amp; SE Kept Separate — No Divisions)
             </label>
             <div className="flex flex-wrap gap-2">
-              {YEAR_GROUPS.map((yg) => {
-                const yearDivs = (meta.divisions || []).filter(
-                  (d) => (d.year_group || getYearGroup(d.division, d.semester)) === yg.key
-                );
-                if (yearDivs.length === 0) return null;
-                const yearStudents = yearDivs.reduce((acc, d) => acc + Number(d.student_count || 0), 0);
-                const active = selectedYear === yg.key;
+              {yearOptions.map((yg) => {
+                const active = selectedYear === yg.year;
                 return (
                   <button
-                    key={yg.key}
+                    key={yg.year}
                     type="button"
-                    onClick={() => handleYearChange(yg.key)}
+                    onClick={() => handleYearChange(yg.year)}
                     className={`px-4 py-2 rounded-lg border text-xs font-bold transition-colors ${
                       active
                         ? 'bg-[var(--navy)] text-white border-[var(--navy)]'
                         : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
                     }`}
                   >
-                    {yg.label} <span className="opacity-80 font-mono">({yearStudents} students)</span>
+                    {yg.label} <span className="opacity-80 font-mono">({yg.student_count} students)</span>
                   </button>
                 );
               })}
@@ -1077,10 +1093,35 @@ export default function ExamSeatingPlanner() {
         </form>
       )}
 
-      {/* Existing Plans Selector */}
+      {/* Existing Plans Selector (Separate Year Filter) */}
       {plans.length > 0 && (
         <div className="bg-white border border-[var(--rule)] rounded-xl p-4 shadow-2xs flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1 mr-1">
+              {['ALL', 'SE', 'TE', 'BE'].map((yr) => (
+                <button
+                  key={yr}
+                  type="button"
+                  onClick={() => {
+                    setPlanYearFilter(yr);
+                    const matching = yr === 'ALL'
+                      ? plans
+                      : plans.filter((p) => (p.divisions || []).some((d) => getYearGroup(d, null) === yr));
+                    if (matching.length > 0 && !matching.some((m) => m.id === selectedPlanId)) {
+                      setSelectedPlanId(matching[0].id);
+                      loadPlanDetail(matching[0].id);
+                    }
+                  }}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-bold border ${
+                    planYearFilter === yr
+                      ? 'bg-[var(--navy)] text-white border-[var(--navy)]'
+                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  {yr === 'ALL' ? 'All Years' : yr}
+                </button>
+              ))}
+            </div>
             <span className="text-xs font-bold uppercase text-slate-500">Exam Plan:</span>
             <select
               value={selectedPlanId || ''}
@@ -1091,11 +1132,15 @@ export default function ExamSeatingPlanner() {
               }}
               className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900 min-w-[260px] max-w-full focus:outline-none focus:border-[var(--navy)]"
             >
-              {plans.map((p) => (
-                <option key={p.id} value={p.id}>
-                  [{p.status}] {p.title} ({String(p.exam_date).slice(0, 10)} · {p.start_time}–{p.end_time})
-                </option>
-              ))}
+              {filteredPlans.length === 0 ? (
+                <option value="">No plans for {planYearFilter}</option>
+              ) : (
+                filteredPlans.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    [{p.status}] {p.title} ({String(p.exam_date).slice(0, 10)} · {p.start_time}–{p.end_time})
+                  </option>
+                ))
+              )}
             </select>
           </div>
 
@@ -1244,12 +1289,12 @@ export default function ExamSeatingPlanner() {
                 ) : null;
               })()}
 
-              {/* Division Color Legend */}
+              {/* Year Badge */}
               <div className="flex flex-wrap items-center gap-2 text-[11px]">
-                <span className="font-semibold text-slate-500">Division Legend:</span>
-                {Object.entries(cohortColorMap).map(([divName, cls]) => (
-                  <span key={divName} className={`px-2 py-0.5 rounded border font-semibold ${cls}`}>
-                    {divName}
+                <span className="font-semibold text-slate-500">Year:</span>
+                {Object.entries(cohortColorMap).map(([yrName, cls]) => (
+                  <span key={yrName} className={`px-2 py-0.5 rounded border font-semibold ${cls}`}>
+                    {yrName}
                   </span>
                 ))}
               </div>
@@ -1263,7 +1308,7 @@ export default function ExamSeatingPlanner() {
                       <th className="px-4 py-2.5 text-left">Roll No</th>
                       <th className="px-4 py-2.5 text-left">PRN</th>
                       <th className="px-4 py-2.5 text-left">Student Name</th>
-                      <th className="px-4 py-2.5 text-left">Division</th>
+                      <th className="px-4 py-2.5 text-left">Year</th>
                       <th className="px-4 py-2.5 text-left">Semester</th>
                     </tr>
                   </thead>
@@ -1282,8 +1327,8 @@ export default function ExamSeatingPlanner() {
                           <td className="px-4 py-2.5 font-mono text-slate-500">{seat.enrollment_no || '—'}</td>
                           <td className="px-4 py-2.5 font-medium text-slate-900">{seat.student_name}</td>
                           <td className="px-4 py-2.5">
-                            <span className={`px-2 py-0.5 rounded border text-[10px] font-semibold ${cohortColorMap[seat.division] || 'bg-slate-50 border-slate-200 text-slate-700'}`}>
-                              {seat.division}
+                            <span className={`px-2 py-0.5 rounded border text-[10px] font-semibold ${cohortColorMap[getYearGroup(seat.division, seat.semester)] || 'bg-slate-50 border-slate-200 text-slate-700'}`}>
+                              {getYearGroup(seat.division, seat.semester)}
                             </span>
                           </td>
                           <td className="px-4 py-2.5 font-mono text-slate-600">Sem {seat.semester}</td>

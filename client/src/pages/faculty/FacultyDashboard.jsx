@@ -235,7 +235,7 @@ export default function FacultyDashboard() {
                     </div>
                     <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] pt-1 border-t border-blue-100">
                       <span className="text-slate-700 font-medium">
-                        {duty.room_divisions?.length > 0 ? duty.room_divisions.join(', ') : 'Assigned Room'} ({duty.room_student_count || 0} students)
+                        {duty.room_years?.length > 0 ? `Year: ${duty.room_years.join(', ')}` : 'Assigned Room'} ({duty.room_student_count || 0} students)
                       </span>
                       <span className="font-bold text-emerald-800">
                         {duty.duty_role?.replace('_', ' ')}

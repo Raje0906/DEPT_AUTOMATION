@@ -455,6 +455,25 @@ router.get('/dashboard', async (req, res) => {
       [faculty.id]
     );
 
+    const invigilationDuties = invigDutiesRes.rows.map((d) => {
+      const years = Array.from(
+        new Set(
+          (d.room_divisions || []).map((div) => {
+            const up = String(div || '').trim().toUpperCase();
+            if (up.startsWith('SE')) return 'SE';
+            if (up.startsWith('TE')) return 'TE';
+            if (up.startsWith('BE')) return 'BE';
+            return up;
+          }).filter(Boolean)
+        )
+      );
+      return {
+        ...d,
+        room_years: years,
+        room_divisions: years,
+      };
+    });
+
     res.json({
       faculty,
       academicYears,
@@ -464,7 +483,7 @@ router.get('/dashboard', async (req, res) => {
       panelAssignments,
       pendingPanelEvaluations,
       completedPanelEvaluations,
-      invigilationDuties: invigDutiesRes.rows,
+      invigilationDuties,
     });
   } catch (err) {
     console.error('[Faculty] Dashboard error:', err.message);

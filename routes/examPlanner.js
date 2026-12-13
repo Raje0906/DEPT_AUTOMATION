@@ -142,11 +142,29 @@ router.get('/meta', requireExamCoordinator, async (req, res) => {
       ),
     ]);
 
+    const yearTotals = new Map();
+    const mappedDivisions = divisionsRes.rows.map((d) => {
+      const yg = getYearGroup(d.division, d.semester);
+      yearTotals.set(yg, (yearTotals.get(yg) || 0) + Number(d.student_count || 0));
+      return { ...d, year_group: yg };
+    });
+
+    const yearLabels = {
+      SE: 'SE (Second Year)',
+      TE: 'TE (Third Year)',
+      BE: 'BE (Final Year)',
+    };
+    const years = ['SE', 'TE', 'BE']
+      .filter((y) => yearTotals.has(y))
+      .map((y) => ({
+        year: y,
+        label: yearLabels[y],
+        student_count: yearTotals.get(y),
+      }));
+
     res.json({
-      divisions: divisionsRes.rows.map((d) => ({
-        ...d,
-        year_group: getYearGroup(d.division, d.semester),
-      })),
+      years,
+      divisions: mappedDivisions,
       rooms: roomsRes.rows,
       faculty: facultyRes.rows,
     });
@@ -237,31 +255,38 @@ router.get('/plans', async (req, res) => {
       );
       return res.json({
         is_exam_coordinator: false,
-        plans: assignedRes.rows.map((row) => ({
-          id: row.id,
-          title: row.title,
-          exam_type: row.exam_type,
-          academic_year: row.academic_year,
-          exam_date: row.exam_date,
-          start_time: row.start_time,
-          end_time: row.end_time,
-          divisions: row.divisions,
-          rooms: row.rooms,
-          status: row.status,
-          created_by_name: row.created_by_name,
-          created_at: row.created_at,
-          my_duty: {
-            plan_id: row.id,
-            room_no: row.duty_room_no,
-            room_name: row.room_name,
-            room_category: row.room_category,
-            room_location: row.room_location,
-            duty_role: row.duty_role,
-            status: row.duty_status,
-            room_student_count: row.room_student_count || 0,
-            room_divisions: row.room_divisions || [],
-          },
-        })),
+        plans: assignedRes.rows.map((row) => {
+          const roomYears = Array.from(
+            new Set((row.room_divisions || []).map((d) => getYearGroup(d, null)))
+          );
+          return {
+            id: row.id,
+            title: row.title,
+            exam_type: row.exam_type,
+            academic_year: row.academic_year,
+            exam_date: row.exam_date,
+            start_time: row.start_time,
+            end_time: row.end_time,
+            year_groups: Array.from(new Set((row.divisions || []).map((d) => getYearGroup(d, null)))),
+            divisions: Array.from(new Set((row.divisions || []).map((d) => getYearGroup(d, null)))),
+            rooms: row.rooms,
+            status: row.status,
+            created_by_name: row.created_by_name,
+            created_at: row.created_at,
+            my_duty: {
+              plan_id: row.id,
+              room_no: row.duty_room_no,
+              room_name: row.room_name,
+              room_category: row.room_category,
+              room_location: row.room_location,
+              duty_role: row.duty_role,
+              status: row.duty_status,
+              room_student_count: row.room_student_count || 0,
+              room_divisions: roomYears,
+              room_years: roomYears,
+            },
+          };
+        }),
       });
     }
 
@@ -408,6 +433,7 @@ router.post('/plans/generate', requireExamCoordinator, async (req, res) => {
       exam_date,
       start_time = '10:00',
       end_time = '11:30',
+      year,
       divisions = [],
       rooms = [],
       invigilators_per_room = 1,
@@ -415,9 +441,13 @@ router.post('/plans/generate', requireExamCoordinator, async (req, res) => {
       publish = false,
     } = req.body || {};
 
-    if (!title || !exam_date || !Array.isArray(divisions) || divisions.length === 0 || !Array.isArray(rooms) || rooms.length === 0) {
+    const cleanYear = typeof year === 'string' ? year.trim().toUpperCase() : '';
+    const hasYear = ['SE', 'TE', 'BE'].includes(cleanYear);
+    const hasDivisions = Array.isArray(divisions) && divisions.length > 0;
+
+    if (!title || !exam_date || (!hasYear && !hasDivisions) || !Array.isArray(rooms) || rooms.length === 0) {
       return res.status(400).json({
-        error: 'title, exam_date, at least one division, and at least one room are required.',
+        error: 'title, exam_date, year (SE, TE, or BE), and at least one room are required.',
       });
     }
 
@@ -449,26 +479,41 @@ router.post('/plans/generate', requireExamCoordinator, async (req, res) => {
     }
 
     const [studentsRes, schedCtx] = await Promise.all([
-      pool.query(
-        `SELECT s.id, s.roll_no, s.enrollment_no, s.division, s.current_semester AS semester, u.name
-         FROM students s
-         JOIN users u ON u.id = s.user_id
-         WHERE u.is_active = TRUE AND s.division = ANY($1)`,
-        [divisions]
-      ),
+      hasYear
+        ? pool.query(
+            `SELECT s.id, s.roll_no, s.enrollment_no, s.division, s.current_semester AS semester, u.name
+             FROM students s
+             JOIN users u ON u.id = s.user_id
+             WHERE u.is_active = TRUE
+               AND s.division IS NOT NULL
+               AND UPPER(TRIM(s.division)) ~ ('^' || $1 || '(\\s|[0-9]|$)')`,
+            [cleanYear]
+          )
+        : pool.query(
+            `SELECT s.id, s.roll_no, s.enrollment_no, s.division, s.current_semester AS semester, u.name
+             FROM students s
+             JOIN users u ON u.id = s.user_id
+             WHERE u.is_active = TRUE AND s.division = ANY($1)`,
+            [divisions]
+          ),
       fetchSchedulingContext(academic_year, exam_date),
     ]);
 
     if (studentsRes.rows.length === 0) {
-      return res.status(400).json({ error: 'No active students found in the selected divisions.' });
+      return res.status(400).json({ error: 'No active students found for the selected year.' });
     }
 
     const distinctYears = new Set(studentsRes.rows.map((s) => getYearGroup(s.division, s.semester)));
     if (distinctYears.size > 1) {
       return res.status(400).json({
-        error: 'Please select divisions from one year at a time (SE, TE, or BE).',
+        error: 'Keep TE, SE, and BE separate — select one year at a time.',
       });
     }
+    const singleYear = Array.from(distinctYears)[0];
+    const yearOnlyStudents = studentsRes.rows.map((s) => ({
+      ...s,
+      division: singleYear,
+    }));
 
     if (Array.isArray(manual_invigilators) && manual_invigilators.length > 0) {
       const { freeFaculty, busyFaculty } = getFreeAndBusyFaculty({
@@ -493,7 +538,7 @@ router.post('/plans/generate', requireExamCoordinator, async (req, res) => {
       seats_per_bench: Math.max(1, Math.min(3, Number(r.seats_per_bench) || 1)),
     }));
 
-    const seatingResult = generateSeatingChart(studentsRes.rows, normalizedRooms);
+    const seatingResult = generateSeatingChart(yearOnlyStudents, normalizedRooms);
     const invigResult = assignInvigilators({
       rooms: normalizedRooms,
       facultyList: schedCtx.facultyList,
@@ -534,7 +579,7 @@ router.post('/plans/generate', requireExamCoordinator, async (req, res) => {
         exam_date,
         start_time.trim(),
         end_time.trim(),
-        divisions,
+        [singleYear],
         JSON.stringify(normalizedRooms),
         publish ? 'PUBLISHED' : 'DRAFT',
         JSON.stringify(summary),
