@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, useLocation, Link } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import api from '../../api/axios';
 import toast from 'react-hot-toast';
@@ -16,6 +16,18 @@ function getLoginErrorMessage(err) {
   return `Cannot reach API server (${api.defaults.baseURL}). Verify VITE_API_URL on Vercel, CORS (CLIENT_URL), or backend status.`;
 }
 
+function resolvePostLoginPath(user, defaultPath, requestedLocation) {
+  const targetPath = requestedLocation?.pathname;
+  if (!targetPath || targetPath === '/' || targetPath === '/login' || targetPath === '/register') {
+    return defaultPath;
+  }
+  const rolePrefix = user?.role ? `/${user.role}` : null;
+  if ((rolePrefix && targetPath.startsWith(rolePrefix)) || targetPath.startsWith('/alumni')) {
+    return `${targetPath}${requestedLocation.search || ''}${requestedLocation.hash || ''}`;
+  }
+  return defaultPath;
+}
+
 export default function Login() {
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
@@ -26,6 +38,7 @@ export default function Login() {
   const [forgotSent, setForgotSent] = useState(false);
   const { login, loginDemo } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
 
   const handleLogin = async (e) => {
     e.preventDefault();
@@ -38,7 +51,8 @@ export default function Login() {
         faculty: user?.is_seminar_coordinator ? '/faculty/seminar' : '/faculty',
         hod: '/hod'
       };
-      navigate(routes[user?.role] || '/student', { replace: true });
+      const defaultPath = routes[user?.role] || '/student';
+      navigate(resolvePostLoginPath(user, defaultPath, location.state?.from), { replace: true });
     } catch (err) {
       toast.error(getLoginErrorMessage(err));
     } finally {
@@ -56,7 +70,8 @@ export default function Login() {
         coordinator: '/faculty/seminar',
         hod: '/hod'
       };
-      navigate(routes[role] || routes[user?.role] || '/student', { replace: true });
+      const defaultPath = routes[role] || routes[user?.role] || '/student';
+      navigate(resolvePostLoginPath(user, defaultPath, location.state?.from), { replace: true });
     } catch (err) {
       toast.error(getLoginErrorMessage(err));
     } finally {

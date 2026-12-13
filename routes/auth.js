@@ -238,7 +238,7 @@ router.post('/login', loginLimiter, async (req, res) => {
     };
 
     const token = jwt.sign(payload, process.env.JWT_SECRET, {
-      expiresIn: process.env.JWT_EXPIRES_IN || '8h',
+      expiresIn: '10m',
     });
 
 
