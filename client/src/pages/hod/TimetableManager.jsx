@@ -109,11 +109,11 @@ export default function TimetableManager() {
     const b2End = Math.ceil((2 * total) / 3);
     const assignments = ordered.map((s, idx) => ({
       student_id: s.id,
-      lab_batch: idx < b1End ? 'B1' : idx < b2End ? 'B2' : 'B3',
+      lab_batch: idx < b1End ? 'P' : idx < b2End ? 'Q' : 'R',
     }));
     try {
       await api.put('/timetable/students/lab-batches', { division, assignments });
-      toast.success('Students split evenly into B1 / B2 / B3');
+      toast.success('Students split evenly into P / Q / R');
       loadTimetable();
     } catch (err) {
       toast.error(err.response?.data?.error || 'Failed to update batches');
@@ -232,9 +232,9 @@ export default function TimetableManager() {
       ) : activeTab === 'batches' ? (
         <div className="panel p-5">
           <div className="flex items-center justify-between mb-4">
-            <p className="text-sm text-draft">Students in <strong>{division}</strong> grouped into practical batches B1 / B2 / B3</p>
+            <p className="text-sm text-draft">Students in <strong>{division}</strong> grouped into practical batches P / Q / R</p>
             <button onClick={handleAutoSplitBatches} className="px-3 py-1.5 text-xs font-semibold bg-navy text-white rounded-sm">
-              Auto-Split B1 / B2 / B3
+              Auto-Split P / Q / R
             </button>
           </div>
           <div className="overflow-x-auto">
@@ -260,9 +260,9 @@ export default function TimetableManager() {
                         className="px-2 py-1 text-xs border border-rule rounded-sm"
                       >
                         <option value="">Unassigned</option>
-                        <option value="B1">B1</option>
-                        <option value="B2">B2</option>
-                        <option value="B3">B3</option>
+                        <option value="P">P</option>
+                        <option value="Q">Q</option>
+                        <option value="R">R</option>
                       </select>
                     </td>
                   </tr>
@@ -334,9 +334,9 @@ export default function TimetableManager() {
               </select>
               <select value={slotForm.lab_batch} onChange={e => setSlotForm(p => ({ ...p, lab_batch: e.target.value }))} className="px-2 py-2 border border-rule rounded-sm">
                 <option value="ALL">ALL</option>
-                <option value="B1">B1</option>
-                <option value="B2">B2</option>
-                <option value="B3">B3</option>
+                <option value="P">P</option>
+                <option value="Q">Q</option>
+                <option value="R">R</option>
               </select>
               <input type="text" value={slotForm.room_no} onChange={e => setSlotForm(p => ({ ...p, room_no: e.target.value }))} placeholder="Room (504)" className="px-2 py-2 border border-rule rounded-sm" />
             </div>

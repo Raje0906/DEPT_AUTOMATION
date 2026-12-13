@@ -60,7 +60,7 @@ async function seedTETimetable() {
       subjectByCode.set(s.code, res.rows[0].id);
     }
 
-    // 4. Assign lab_batch ('B1', 'B2', 'B3') evenly in numeric roll_no order
+    // 4. Assign lab_batch ('P', 'Q', 'R') evenly in numeric roll_no order
     const forceBatches = process.argv.includes('--force-batches');
     for (const div of ['TE Comp 1', 'TE Comp 2', 'TE Comp 3']) {
       const stRes = await client.query(
@@ -75,7 +75,7 @@ async function seedTETimetable() {
         const b2End = Math.ceil((2 * total) / 3);
         for (let idx = 0; idx < total; idx++) {
           if (forceBatches || !stRes.rows[idx].lab_batch) {
-            const batch = idx < b1End ? 'B1' : idx < b2End ? 'B2' : 'B3';
+            const batch = idx < b1End ? 'P' : idx < b2End ? 'Q' : 'R';
             await client.query(`UPDATE students SET lab_batch = $1 WHERE id = $2`, [batch, stRes.rows[idx].id]);
           }
         }
@@ -148,18 +148,18 @@ async function seedTETimetable() {
     // TE Comp 1 (PDF BE-I)
     addTheory('TE Comp 1', 1, 3, 'DAA', 'TE-DAA', 'MPS', '504');
     addTheory('TE Comp 1', 1, 4, 'BCT', 'TE-BCT', 'SGG', '504');
-    addLab('TE Comp 1', 1, 'LP-III(DAA)', 'TE-LP3-DAA', ['SPK'], 'SPK', 'B1', '412');
-    addLab('TE Comp 1', 1, 'LP-III(ML)', 'TE-LP3-ML', ['NPN'], 'NPN', 'B2', '410');
-    addLab('TE Comp 1', 1, 'LP-III(DAA)', 'TE-LP3-DAA', ['MPS'], 'MPS', 'B3', '408');
+    addLab('TE Comp 1', 1, 'LP-III(DAA)', 'TE-LP3-DAA', ['SPK'], 'SPK', 'P', '412');
+    addLab('TE Comp 1', 1, 'LP-III(ML)', 'TE-LP3-ML', ['NPN'], 'NPN', 'Q', '410');
+    addLab('TE Comp 1', 1, 'LP-III(DAA)', 'TE-LP3-DAA', ['MPS'], 'MPS', 'R', '408');
     addTheory('TE Comp 1', 1, 7, 'DAA', 'TE-DAA', 'BKB', '504');
 
     // TE Comp 2 (PDF BE-II)
     addTheory('TE Comp 2', 1, 2, 'ML', 'TE-ML', 'SBB', '503');
     addTheory('TE Comp 2', 1, 3, 'BCT', 'TE-BCT', 'SDB', '517');
     addTheory('TE Comp 2', 1, 4, 'EL-III(CSDF)', 'TE-EL3-CSDF', 'PPC', '517');
-    addLab('TE Comp 2', 1, 'LP-IV(CSDF/IR)', 'TE-LP4-EL', ['PPC', 'RHS'], 'PPC/RHS', 'B1', '302');
-    addLab('TE Comp 2', 1, 'LP-III(DAA)', 'TE-LP3-DAA', ['BCM'], 'BCM', 'B2', '304');
-    addLab('TE Comp 2', 1, 'LP-IV(IR/CSDF)', 'TE-LP4-EL', ['RHS', 'PPC'], 'RHS/PPC', 'B3', '502');
+    addLab('TE Comp 2', 1, 'LP-IV(CSDF/IR)', 'TE-LP4-EL', ['PPC', 'RHS'], 'PPC/RHS', 'P', '302');
+    addLab('TE Comp 2', 1, 'LP-III(DAA)', 'TE-LP3-DAA', ['BCM'], 'BCM', 'Q', '304');
+    addLab('TE Comp 2', 1, 'LP-IV(IR/CSDF)', 'TE-LP4-EL', ['RHS', 'PPC'], 'RHS/PPC', 'R', '502');
 
     // TE Comp 3 (PDF BE-III)
     addTheory('TE Comp 3', 1, 3, 'BCT', 'TE-BCT', 'SSC', '518');
@@ -181,17 +181,17 @@ async function seedTETimetable() {
     addTheory('TE Comp 2', 2, 2, 'DAA', 'TE-DAA', 'BCM', '517');
     addTheory('TE Comp 2', 2, 3, 'BCT', 'TE-BCT', 'SDB', '517');
     addTheory('TE Comp 2', 2, 4, 'EL-IV(IR)', 'TE-EL4-IR', 'RHS', '517');
-    addLab('TE Comp 2', 2, 'LP-III(DAA)', 'TE-LP3-DAA', ['BKB'], 'BKB', 'B1', '304');
-    addLab('TE Comp 2', 2, 'LP-III(BCT)', 'TE-LP3-BCT', ['SDB'], 'SDB', 'B2', '502');
-    addLab('TE Comp 2', 2, 'LP-III(ML)', 'TE-LP3-ML', ['SPD'], 'SPD', 'B3', '401');
+    addLab('TE Comp 2', 2, 'LP-III(DAA)', 'TE-LP3-DAA', ['BKB'], 'BKB', 'P', '304');
+    addLab('TE Comp 2', 2, 'LP-III(BCT)', 'TE-LP3-BCT', ['SDB'], 'SDB', 'Q', '502');
+    addLab('TE Comp 2', 2, 'LP-III(ML)', 'TE-LP3-ML', ['SPD'], 'SPD', 'R', '401');
 
     // TE Comp 3 (PDF BE-III)
     addTheory('TE Comp 3', 2, 2, 'BCT', 'TE-BCT', 'SSC', '504');
     addTheory('TE Comp 3', 2, 3, 'DAA', 'TE-DAA', 'ANS', '504');
     addTheory('TE Comp 3', 2, 4, 'EL-III(CSDF)', 'TE-EL3-CSDF', 'JAK', '504');
-    addLab('TE Comp 3', 2, 'LP-III(BCT)', 'TE-LP3-BCT', ['SSC'], 'SSC', 'B1', '302');
-    addLab('TE Comp 3', 2, 'LP-III(DAA)', 'TE-LP3-DAA', ['ANS'], 'ANS', 'B2', '413');
-    addLab('TE Comp 3', 2, 'LP-III(BCT)', 'TE-LP3-BCT', ['SGG'], 'SGG', 'B3', '518A');
+    addLab('TE Comp 3', 2, 'LP-III(BCT)', 'TE-LP3-BCT', ['SSC'], 'SSC', 'P', '302');
+    addLab('TE Comp 3', 2, 'LP-III(DAA)', 'TE-LP3-DAA', ['ANS'], 'ANS', 'Q', '413');
+    addLab('TE Comp 3', 2, 'LP-III(BCT)', 'TE-LP3-BCT', ['SGG'], 'SGG', 'R', '518A');
     addTheory('TE Comp 3', 2, 7, 'ML', 'TE-ML', 'GBA', '504');
 
     // ─── WEDNESDAY (day = 3) ─────────────────────────────────────────────────
@@ -199,36 +199,36 @@ async function seedTETimetable() {
     addTheory('TE Comp 1', 3, 2, 'EL-III(CSDF)', 'TE-EL3-CSDF', 'JAK', '504');
     addTheory('TE Comp 1', 3, 3, 'EL-IV(IR)', 'TE-EL4-IR', 'VGS', '504');
     addTheory('TE Comp 1', 3, 4, 'BCT', 'TE-BCT', 'SGG', '504');
-    addLab('TE Comp 1', 3, 'LP-III(ML)', 'TE-LP3-ML', ['STC'], 'STC', 'B1', '413');
-    addLab('TE Comp 1', 3, 'LP-IV(IR/CSDF)', 'TE-LP4-EL', ['VGS', 'JAK'], 'VGS/JAK', 'B2', '518A');
-    addLab('TE Comp 1', 3, 'LP-III(BCT)', 'TE-LP3-BCT', ['SRK'], 'SRK', 'B3', '412');
+    addLab('TE Comp 1', 3, 'LP-III(ML)', 'TE-LP3-ML', ['STC'], 'STC', 'P', '413');
+    addLab('TE Comp 1', 3, 'LP-IV(IR/CSDF)', 'TE-LP4-EL', ['VGS', 'JAK'], 'VGS/JAK', 'Q', '518A');
+    addLab('TE Comp 1', 3, 'LP-III(BCT)', 'TE-LP3-BCT', ['SRK'], 'SRK', 'R', '412');
     addTheory('TE Comp 1', 3, 7, 'ML', 'TE-ML', 'NPN', '504');
 
     // TE Comp 2 (PDF BE-II)
     addTheory('TE Comp 2', 3, 2, 'DAA', 'TE-DAA', 'BCM', '503');
     addTheory('TE Comp 2', 3, 3, 'EL-IV(IR)', 'TE-EL4-IR', 'RHS', '518');
     addTheory('TE Comp 2', 3, 4, 'EL-III(CSDF)', 'TE-EL3-CSDF', 'PPC', '518');
-    addLab('TE Comp 2', 3, 'LP-III(ML)', 'TE-LP3-ML', ['SBB'], 'SBB', 'B1', '401');
-    addLab('TE Comp 2', 3, 'LP-IV(CSDF/IR)', 'TE-LP4-EL', ['PPC', 'VDG'], 'PPC/VDG', 'B2', '502');
-    addLab('TE Comp 2', 3, 'LP-III(BCT)', 'TE-LP3-BCT', ['SDB'], 'SDB', 'B3', '304');
+    addLab('TE Comp 2', 3, 'LP-III(ML)', 'TE-LP3-ML', ['SBB'], 'SBB', 'P', '401');
+    addLab('TE Comp 2', 3, 'LP-IV(CSDF/IR)', 'TE-LP4-EL', ['PPC', 'VDG'], 'PPC/VDG', 'Q', '502');
+    addLab('TE Comp 2', 3, 'LP-III(BCT)', 'TE-LP3-BCT', ['SDB'], 'SDB', 'R', '304');
     addTheory('TE Comp 2', 3, 7, 'BCT', 'TE-BCT', 'SDB', '503');
 
     // TE Comp 3 (PDF BE-III)
     addTheory('TE Comp 3', 3, 2, 'EL-III(CSDF)', 'TE-EL3-CSDF', 'SAS', '517');
     addTheory('TE Comp 3', 3, 3, 'EL-IV(IR)', 'TE-EL4-IR', 'VDG', '517');
     addTheory('TE Comp 3', 3, 4, 'BCT', 'TE-BCT', 'SSC', '517');
-    addLab('TE Comp 3', 3, 'LP-III(DAA)', 'TE-LP3-DAA', ['ANS'], 'ANS', 'B1', '302');
-    addLab('TE Comp 3', 3, 'LP-IV(IR/CSDF)', 'TE-LP4-EL', ['VDG', 'PPC'], 'VDG/PPC', 'B2', '408');
-    addLab('TE Comp 3', 3, 'LP-III(ML)', 'TE-LP3-ML', ['NPN'], 'NPN', 'B3', '410');
+    addLab('TE Comp 3', 3, 'LP-III(DAA)', 'TE-LP3-DAA', ['ANS'], 'ANS', 'P', '302');
+    addLab('TE Comp 3', 3, 'LP-IV(IR/CSDF)', 'TE-LP4-EL', ['VDG', 'PPC'], 'VDG/PPC', 'Q', '408');
+    addLab('TE Comp 3', 3, 'LP-III(ML)', 'TE-LP3-ML', ['NPN'], 'NPN', 'R', '410');
 
     // ─── THURSDAY (day = 4) ──────────────────────────────────────────────────
     // TE Comp 1 (PDF BE-I)
     addTheory('TE Comp 1', 4, 2, 'EL-IV(IR)', 'TE-EL4-IR', 'VGS', '407');
     addTheory('TE Comp 1', 4, 3, 'ML', 'TE-ML', 'NPN', '407');
     addTheory('TE Comp 1', 4, 4, 'EL-III(CSDF)', 'TE-EL3-CSDF', 'JAK', '407');
-    addLab('TE Comp 1', 4, 'LP-IV(CSDF/IR)', 'TE-LP4-EL', ['JAK', 'VGS'], 'JAK/VGS', 'B1', '401');
-    addLab('TE Comp 1', 4, 'LP-III(BCT)', 'TE-LP3-BCT', ['SGG'], 'SGG', 'B2', '502');
-    addLab('TE Comp 1', 4, 'LP-IV(IR/CSDF)', 'TE-LP4-EL', ['VGS', 'JAK'], 'VGS/JAK', 'B3', '412');
+    addLab('TE Comp 1', 4, 'LP-IV(CSDF/IR)', 'TE-LP4-EL', ['JAK', 'VGS'], 'JAK/VGS', 'P', '401');
+    addLab('TE Comp 1', 4, 'LP-III(BCT)', 'TE-LP3-BCT', ['SGG'], 'SGG', 'Q', '502');
+    addLab('TE Comp 1', 4, 'LP-IV(IR/CSDF)', 'TE-LP4-EL', ['VGS', 'JAK'], 'VGS/JAK', 'R', '412');
 
     // TE Comp 2 (PDF BE-II)
     addSpecial('TE Comp 2', 4, 2, 'Parent Teacher Counselling', 'TE-PTC', 'CYV', 'COUNSELLING', '503');
@@ -241,9 +241,9 @@ async function seedTETimetable() {
     // TE Comp 3 (PDF BE-III)
     addTheory('TE Comp 3', 4, 3, 'ML', 'TE-ML', 'GBA', '518');
     addTheory('TE Comp 3', 4, 4, 'EL-IV(IR)', 'TE-EL4-IR', 'VDG', '518');
-    addLab('TE Comp 3', 4, 'LP-IV(CSDF/IR)', 'TE-LP4-EL', ['SAS', 'VDG'], 'SAS/VDG', 'B1', '414');
-    addLab('TE Comp 3', 4, 'LP-III(ML)', 'TE-LP3-ML', ['CYV'], 'CYV', 'B2', '408');
-    addLab('TE Comp 3', 4, 'LP-IV(IR/CSDF)', 'TE-LP4-EL', ['GSP', 'SAS'], 'GSP/SAS', 'B3', '304');
+    addLab('TE Comp 3', 4, 'LP-IV(CSDF/IR)', 'TE-LP4-EL', ['SAS', 'VDG'], 'SAS/VDG', 'P', '414');
+    addLab('TE Comp 3', 4, 'LP-III(ML)', 'TE-LP3-ML', ['CYV'], 'CYV', 'Q', '408');
+    addLab('TE Comp 3', 4, 'LP-IV(IR/CSDF)', 'TE-LP4-EL', ['GSP', 'SAS'], 'GSP/SAS', 'R', '304');
     addTheory('TE Comp 3', 4, 7, 'DAA', 'TE-DAA', 'BKB', '305');
 
     // ─── FRIDAY (day = 5): Project Stage -I ──────────────────────────────────

@@ -6,7 +6,7 @@ import { sortByRollNo } from '../../utils/offlineAttendanceQueue';
 export default function LabTracker() {
   const [assignments, setAssignments] = useState([]);
   const [selectedKey, setSelectedKey] = useState('');
-  const [batch, setBatch] = useState('B1'); // 'B1' | 'B2' | 'B3' | 'ALL'
+  const [batch, setBatch] = useState('P'); // 'P' | 'Q' | 'R' | 'ALL'
   const [board, setBoard] = useState(null);
   const [loading, setLoading] = useState(true);
   const [savingCell, setSavingCell] = useState(false);
@@ -344,7 +344,7 @@ export default function LabTracker() {
             )}
           </div>
           <p className="text-sm text-draft mt-1">
-            Review student handwritten PDFs, manage B1/B2/B3 batch deadlines, and sync transparent Term-Work marks
+            Review student handwritten PDFs, manage P/Q/R batch deadlines, and sync transparent Term-Work marks
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -397,7 +397,7 @@ export default function LabTracker() {
             Lab Batch
           </label>
           <div className="inline-flex border border-rule rounded-sm overflow-hidden bg-surface">
-            {['B1', 'B2', 'B3', 'ALL'].map(b => (
+            {['P', 'Q', 'R', 'ALL'].map(b => (
               <button
                 key={b}
                 onClick={() => setBatch(b)}
@@ -421,7 +421,7 @@ export default function LabTracker() {
           {board.tasks.length > 0 && (
             <div className="mb-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               {board.tasks.map(t => {
-                const due = batch === 'B1' ? t.b1_due_date : batch === 'B2' ? t.b2_due_date : batch === 'B3' ? t.b3_due_date : (t.b1_due_date || t.b2_due_date || t.b3_due_date);
+                const due = batch === 'P' ? t.b1_due_date : batch === 'Q' ? t.b2_due_date : batch === 'R' ? t.b3_due_date : (t.b1_due_date || t.b2_due_date || t.b3_due_date);
                 return (
                   <div key={t.id} className="panel p-3.5 flex flex-col justify-between gap-2">
                     <div>
@@ -720,15 +720,15 @@ export default function LabTracker() {
             </div>
             <div className="grid grid-cols-3 gap-2 text-sm">
               <div>
-                <label className="block text-xs text-draft mb-1">Batch B1 Due</label>
+                <label className="block text-xs text-draft mb-1">Batch P Due</label>
                 <input type="date" value={taskForm.b1_due_date} onChange={e => setTaskForm(p => ({ ...p, b1_due_date: e.target.value }))} className="w-full px-2 py-1.5 border border-rule rounded-sm" />
               </div>
               <div>
-                <label className="block text-xs text-draft mb-1">Batch B2 Due</label>
+                <label className="block text-xs text-draft mb-1">Batch Q Due</label>
                 <input type="date" value={taskForm.b2_due_date} onChange={e => setTaskForm(p => ({ ...p, b2_due_date: e.target.value }))} className="w-full px-2 py-1.5 border border-rule rounded-sm" />
               </div>
               <div>
-                <label className="block text-xs text-draft mb-1">Batch B3 Due</label>
+                <label className="block text-xs text-draft mb-1">Batch R Due</label>
                 <input type="date" value={taskForm.b3_due_date} onChange={e => setTaskForm(p => ({ ...p, b3_due_date: e.target.value }))} className="w-full px-2 py-1.5 border border-rule rounded-sm" />
               </div>
             </div>

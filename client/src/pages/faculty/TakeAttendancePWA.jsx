@@ -1164,9 +1164,9 @@ export default function TakeAttendancePWA() {
                     className="w-full px-3 py-2 border border-rule rounded-sm"
                   >
                     <option value="ALL">ALL</option>
-                    <option value="B1">B1</option>
-                    <option value="B2">B2</option>
-                    <option value="B3">B3</option>
+                    <option value="P">P</option>
+                    <option value="Q">Q</option>
+                    <option value="R">R</option>
                   </select>
                 </div>
               </div>

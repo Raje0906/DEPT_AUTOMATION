@@ -103,7 +103,7 @@ const syncSchema = z.object({
   division: z.string().trim().min(1).max(30),
   semester: z.coerce.number().int().min(1).max(8).default(5),
   academic_year: z.string().trim().min(4).max(20).default('2026-27'),
-  batch: z.enum(['ALL', 'B1', 'B2', 'B3']).default('ALL'),
+  batch: z.enum(['ALL', 'P', 'Q', 'R']).default('ALL'),
 });
 
 // GET /api/lab-tracker/subjects

@@ -1453,6 +1453,31 @@ async function runMigrations() {
       DELETE FROM department_resources
       WHERE code IN ('SEM-HALL-2', '401', '517', '518', 'Project Lab');
 
+      -- Standardize lab batches from B1/B2/B3 -> P/Q/R
+      UPDATE students SET lab_batch = CASE UPPER(TRIM(lab_batch))
+        WHEN 'B1' THEN 'P'
+        WHEN 'B2' THEN 'Q'
+        WHEN 'B3' THEN 'R'
+        ELSE lab_batch
+      END
+      WHERE UPPER(TRIM(COALESCE(lab_batch, ''))) IN ('B1', 'B2', 'B3');
+
+      UPDATE timetable_slots SET lab_batch = CASE UPPER(TRIM(lab_batch))
+        WHEN 'B1' THEN 'P'
+        WHEN 'B2' THEN 'Q'
+        WHEN 'B3' THEN 'R'
+        ELSE lab_batch
+      END
+      WHERE UPPER(TRIM(COALESCE(lab_batch, ''))) IN ('B1', 'B2', 'B3');
+
+      UPDATE attendance_sessions SET lab_batch = CASE UPPER(TRIM(lab_batch))
+        WHEN 'B1' THEN 'P'
+        WHEN 'B2' THEN 'Q'
+        WHEN 'B3' THEN 'R'
+        ELSE lab_batch
+      END
+      WHERE UPPER(TRIM(COALESCE(lab_batch, ''))) IN ('B1', 'B2', 'B3');
+
       CREATE TABLE IF NOT EXISTS resource_bookings (
         id                SERIAL PRIMARY KEY,
         resource_id       INTEGER NOT NULL REFERENCES department_resources(id) ON DELETE CASCADE,

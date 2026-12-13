@@ -33,9 +33,9 @@ function round2(n) {
 
 function getDueDateForBatch(task, labBatch) {
   const b = String(labBatch || '').toUpperCase().trim();
-  if (b === 'B1' && task.b1_due_date) return String(task.b1_due_date).slice(0, 10);
-  if (b === 'B2' && task.b2_due_date) return String(task.b2_due_date).slice(0, 10);
-  if (b === 'B3' && task.b3_due_date) return String(task.b3_due_date).slice(0, 10);
+  if ((b === 'P' || b === 'B1') && task.b1_due_date) return String(task.b1_due_date).slice(0, 10);
+  if ((b === 'Q' || b === 'B2') && task.b2_due_date) return String(task.b2_due_date).slice(0, 10);
+  if ((b === 'R' || b === 'B3') && task.b3_due_date) return String(task.b3_due_date).slice(0, 10);
   const first = task.b1_due_date || task.b2_due_date || task.b3_due_date;
   return first ? String(first).slice(0, 10) : null;
 }
@@ -349,7 +349,7 @@ async function getFacultyLabBoard({ subjectId, division, semester = 5, academicY
       student_id: st.student_id,
       roll_no: st.roll_no,
       enrollment_no: st.enrollment_no,
-      lab_batch: st.lab_batch || 'B1',
+      lab_batch: st.lab_batch || 'P',
       name: st.name,
       saved_tw_marks: st.saved_tw_marks !== null && st.saved_tw_marks !== undefined ? Number(st.saved_tw_marks) : null,
       official_tw_marks: st.official_tw_marks !== null && st.official_tw_marks !== undefined ? Number(st.official_tw_marks) : null,
@@ -660,7 +660,7 @@ async function getStudentLabOverview({ userId, semester = 5, academicYear = '202
       roll_no: student.roll_no,
       enrollment_no: student.enrollment_no,
       division: normDiv,
-      lab_batch: student.lab_batch || 'B1',
+      lab_batch: student.lab_batch || 'P',
       semester: targetSem,
     },
     labs,
