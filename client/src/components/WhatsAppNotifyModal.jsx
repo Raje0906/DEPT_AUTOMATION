@@ -88,6 +88,17 @@ export default function WhatsAppNotifyModal({ isOpen, onClose }) {
     }
   }, [isOpen]);
 
+  // Auto-poll connection status while modal is open and awaiting QR scan / 515 reconnect
+  useEffect(() => {
+    if (!isOpen || status?.isConnected) return undefined;
+    const intervalId = setInterval(() => {
+      api.get('/notifications/whatsapp/status')
+        .then((res) => setStatus(res.data))
+        .catch(() => {});
+    }, 2500);
+    return () => clearInterval(intervalId);
+  }, [isOpen, status?.isConnected]);
+
   const handleInit = async () => {
     try {
       toast.loading('Initializing WhatsApp...', { id: 'wa-init' });
@@ -169,6 +180,7 @@ export default function WhatsAppNotifyModal({ isOpen, onClose }) {
       const errMsg = err.response?.data?.error || err.message || 'Send failed';
       toast.error(errMsg);
       setLastResult({ success: false, error: errMsg });
+      fetchStatus();
     } finally {
       setSending(false);
     }
@@ -270,7 +282,7 @@ export default function WhatsAppNotifyModal({ isOpen, onClose }) {
                 />
               </div>
               <p className="text-[11px] text-amber-800">
-                Session credentials will be saved locally in <code>data/whatsapp_session</code>.
+                Session credentials will be saved in PostgreSQL and survive redeployments.
               </p>
             </div>
           )}

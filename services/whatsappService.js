@@ -1,7 +1,7 @@
 const path = require('path');
 const fs = require('fs');
 const pool = require('../db/pool');
-const { createPostgresAuthState } = require('./whatsappAuthStore');
+const { createPostgresAuthState, hasSavedCredentials } = require('./whatsappAuthStore');
 
 // Legacy local folder (cleaned up only on explicit WhatsApp logout if present)
 const LEGACY_SESSION_DIR = path.join(__dirname, '..', 'data', 'whatsapp_session');
@@ -36,6 +36,36 @@ let connectionState = 'DISCONNECTED'; // 'DISCONNECTED' | 'CONNECTING' | 'QR_REA
 let latestQr = null;
 let connectedUser = null;
 let reconnectTimer = null;
+let initPromise = null;
+const openWaiters = new Set();
+
+function resolveOpenWaiters(isOpen, reason = null) {
+  for (const resolve of Array.from(openWaiters)) {
+    openWaiters.delete(resolve);
+    resolve({ ok: isOpen, reason });
+  }
+}
+
+function waitForSocketOpen(timeoutMs = 15000) {
+  if (connectionState === 'CONNECTED' && sock) {
+    return Promise.resolve({ ok: true });
+  }
+  if (connectionState === 'QR_READY') {
+    return Promise.resolve({ ok: false, reason: 'QR_READY' });
+  }
+  return new Promise((resolve) => {
+    let settled = false;
+    const done = (result) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      openWaiters.delete(done);
+      resolve(result);
+    };
+    const timer = setTimeout(() => done({ ok: false, reason: 'TIMEOUT' }), timeoutMs);
+    openWaiters.add(done);
+  });
+}
 
 /**
  * Checks if a recipient is allowed under the current test whitelist
@@ -69,111 +99,194 @@ function cleanPhoneNumber(phone) {
  * Initialize Baileys WhatsApp Connection
  */
 async function initWhatsApp(options = { printTerminalQr: true }) {
-  if (connectionState === 'CONNECTING' || connectionState === 'CONNECTED') {
+  if (connectionState === 'CONNECTED' && sock) {
     return { status: connectionState, qr: latestQr };
   }
+  if (initPromise) {
+    return initPromise;
+  }
 
-  try {
-    connectionState = 'CONNECTING';
-
-    const baileys = await import('@whiskeysockets/baileys');
-    const { makeWASocket, DisconnectReason, fetchLatestBaileysVersion } = baileys;
-    const { Boom } = await import('@hapi/boom');
-    const qrcode = (await import('qrcode-terminal')).default;
-    const pino = (await import('pino')).default;
-
-    const { state, saveCreds, clearSession } = await createPostgresAuthState({
-      queryFn: pool.query.bind(pool),
-      baileys,
-      sessionId: WHATSAPP_SESSION_ID,
-    });
-    let version;
+  initPromise = (async () => {
     try {
-      const v = await fetchLatestBaileysVersion();
-      version = v.version;
-    } catch {
-      version = [2, 3000, 1043857760];
-    }
-
-    console.log(`[WhatsApp] Connecting with Baileys v${version.join('.')} (PostgreSQL session: ${WHATSAPP_SESSION_ID})...`);
-
-    sock = makeWASocket({
-      version,
-      auth: state,
-      logger: pino({ level: 'silent' }),
-      printQRInTerminal: false,
-      browser: ['Ubuntu', 'Chrome', '120.0.0.0'],
-    });
-
-    sock.ev.on('creds.update', saveCreds);
-
-    if (sock.ws) {
-      sock.ws.on('error', (err) => {
-        console.warn('[WhatsApp WS Error]', err.message);
-      });
-    }
-
-    sock.ev.on('connection.update', async (update) => {
-      const { connection, lastDisconnect, qr } = update;
-
-      if (qr) {
-        latestQr = qr;
-        connectionState = 'QR_READY';
-        console.log('\n[WhatsApp] ═══════════════════════════════════════════════════════');
-        console.log('[WhatsApp] SCAN THIS QR CODE ON YOUR PHONE TO LINK WHATSAPP:');
-        console.log('[WhatsApp] ═══════════════════════════════════════════════════════\n');
-        if (options.printTerminalQr) {
-          qrcode.generate(qr, { small: true });
+      if (reconnectTimer) {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+      }
+      if (sock) {
+        try {
+          sock.ev?.removeAllListeners();
+          sock.end?.(undefined);
+        } catch {
+          // Ignore old socket cleanup errors
         }
+        sock = null;
       }
 
-      if (connection === 'open') {
-        connectionState = 'CONNECTED';
-        latestQr = null;
-        connectedUser = sock.user ? sock.user.id.split(':')[0] : 'Linked';
-        console.log(`\n[WhatsApp] Connected successfully! Active account: ${connectedUser}`);
-        console.log(`[WhatsApp] Whitelist active: ${Array.from(ALLOWED_ENROLLMENTS).join(', ')}\n`);
+      connectionState = 'CONNECTING';
+
+      const baileys = await import('@whiskeysockets/baileys');
+      const { makeWASocket, DisconnectReason, fetchLatestBaileysVersion } = baileys;
+      const { Boom } = await import('@hapi/boom');
+      const qrcode = (await import('qrcode-terminal')).default;
+      const pino = (await import('pino')).default;
+
+      const { state, saveCreds, clearSession, flushPendingWrites } = await createPostgresAuthState({
+        queryFn: pool.query.bind(pool),
+        baileys,
+        sessionId: WHATSAPP_SESSION_ID,
+      });
+      let version;
+      try {
+        const v = await fetchLatestBaileysVersion();
+        version = v.version;
+      } catch {
+        version = [2, 3000, 1043857760];
       }
 
-      if (connection === 'close') {
-        connectionState = 'DISCONNECTED';
-        connectedUser = null;
-        const statusCode = lastDisconnect?.error instanceof Boom 
-          ? lastDisconnect.error.output?.statusCode 
-          : null;
+      console.log(`[WhatsApp] Connecting with Baileys v${version.join('.')} (PostgreSQL session: ${WHATSAPP_SESSION_ID})...`);
 
-        const isLoggedOut = statusCode === DisconnectReason.loggedOut;
-        console.warn(`[WhatsApp] Connection closed. (Reason: ${lastDisconnect?.error?.message || 'Unknown'})`);
+      const currentSock = makeWASocket({
+        version,
+        auth: state,
+        logger: pino({ level: 'silent' }),
+        printQRInTerminal: false,
+        browser: ['Ubuntu', 'Chrome', '120.0.0.0'],
+      });
+      sock = currentSock;
 
-        if (isLoggedOut) {
-          console.warn('[WhatsApp] Session logged out. Removing invalid credentials to generate fresh QR...');
-          try {
-            await clearSession();
-            if (fs.existsSync(LEGACY_SESSION_DIR)) {
-              for (const file of fs.readdirSync(LEGACY_SESSION_DIR)) {
-                fs.unlinkSync(path.join(LEGACY_SESSION_DIR, file));
-              }
-            }
-          } catch (e) {
-            console.error('[WhatsApp] Error clearing session store:', e.message);
+      currentSock.ev.on('creds.update', () => {
+        if (sock !== currentSock) return;
+        saveCreds().catch((err) => {
+          console.error('[WhatsApp] Error saving credentials to PostgreSQL:', err.message);
+        });
+      });
+
+      if (currentSock.ws) {
+        currentSock.ws.on('error', (err) => {
+          if (sock !== currentSock) return;
+          console.warn('[WhatsApp WS Error]', err.message);
+        });
+      }
+
+      currentSock.ev.on('connection.update', async (update) => {
+        if (sock !== currentSock) return;
+        const { connection, lastDisconnect, qr } = update;
+
+        if (qr) {
+          latestQr = qr;
+          connectionState = 'QR_READY';
+          resolveOpenWaiters(false, 'QR_READY');
+          console.log('\n[WhatsApp] ═══════════════════════════════════════════════════════');
+          console.log('[WhatsApp] SCAN THIS QR CODE ON YOUR PHONE TO LINK WHATSAPP:');
+          console.log('[WhatsApp] ═══════════════════════════════════════════════════════\n');
+          if (options.printTerminalQr) {
+            qrcode.generate(qr, { small: true });
           }
         }
 
-        // Auto-reconnect after 5 seconds if not already reconnecting
-        if (reconnectTimer) clearTimeout(reconnectTimer);
-        reconnectTimer = setTimeout(() => {
-          console.log('[WhatsApp] Attempting reconnection...');
-          initWhatsApp(options);
-        }, 5000);
-      }
-    });
+        if (connection === 'open') {
+          await flushPendingWrites();
+          if (sock !== currentSock) return;
+          connectionState = 'CONNECTED';
+          latestQr = null;
+          connectedUser = currentSock.user ? currentSock.user.id.split(':')[0] : 'Linked';
+          console.log(`\n[WhatsApp] Connected successfully! Active account: ${connectedUser}`);
+          console.log(`[WhatsApp] Whitelist active: ${Array.from(ALLOWED_ENROLLMENTS).join(', ')}\n`);
+          resolveOpenWaiters(true);
+        }
 
-    return { status: connectionState, qr: latestQr };
-  } catch (err) {
-    connectionState = 'DISCONNECTED';
-    console.error('[WhatsApp Init Error]', err);
-    throw err;
+        if (connection === 'close') {
+          const statusCode = lastDisconnect?.error instanceof Boom
+            ? lastDisconnect.error.output?.statusCode
+            : lastDisconnect?.error?.output?.statusCode ?? null;
+
+          const isLoggedOut = statusCode === DisconnectReason.loggedOut;
+          const isRestartRequired = statusCode === DisconnectReason.restartRequired;
+          console.warn(`[WhatsApp] Connection closed. (Code: ${statusCode ?? 'N/A'}, Reason: ${lastDisconnect?.error?.message || 'Unknown'})`);
+
+          // Ensure newly scanned creds/keys finish flushing to Postgres before reconnecting
+          await flushPendingWrites();
+          if (sock !== currentSock) return;
+
+          sock = null;
+          connectedUser = null;
+          connectionState = isRestartRequired ? 'CONNECTING' : 'DISCONNECTED';
+
+          if (isLoggedOut) {
+            latestQr = null;
+            console.warn('[WhatsApp] Session logged out. Removing invalid credentials to generate fresh QR...');
+            try {
+              await clearSession();
+              if (fs.existsSync(LEGACY_SESSION_DIR)) {
+                for (const file of fs.readdirSync(LEGACY_SESSION_DIR)) {
+                  fs.unlinkSync(path.join(LEGACY_SESSION_DIR, file));
+                }
+              }
+            } catch (e) {
+              console.error('[WhatsApp] Error clearing session store:', e.message);
+            }
+            resolveOpenWaiters(false, 'LOGGED_OUT');
+          }
+
+          // Restart immediately on 515 restartRequired (normal right after QR scan), else wait 3s
+          const delayMs = isRestartRequired ? 300 : 3000;
+          if (reconnectTimer) clearTimeout(reconnectTimer);
+          reconnectTimer = setTimeout(() => {
+            reconnectTimer = null;
+            console.log('[WhatsApp] Attempting reconnection...');
+            initWhatsApp(options).catch((err) => {
+              console.error('[WhatsApp] Reconnect error:', err.message);
+            });
+          }, delayMs);
+        }
+      });
+
+      return { status: connectionState, qr: latestQr };
+    } catch (err) {
+      connectionState = 'DISCONNECTED';
+      resolveOpenWaiters(false, 'INIT_ERROR');
+      console.error('[WhatsApp Init Error]', err);
+      throw err;
+    } finally {
+      initPromise = null;
+    }
+  })();
+
+  return initPromise;
+}
+
+/**
+ * Ensures an active WhatsApp socket is open before sending; if saved credentials exist in
+ * PostgreSQL or a 515 restart/reconnect is in progress, wakes/waits up to timeoutMs.
+ */
+async function ensureConnected(timeoutMs = 15000) {
+  if (connectionState === 'CONNECTED' && sock) {
+    return { ok: true };
   }
+  if (connectionState === 'QR_READY') {
+    return { ok: false, error: 'WhatsApp is not connected yet. Please scan the QR code first.' };
+  }
+
+  if (!initPromise && !sock) {
+    const hasCreds = await hasSavedCredentials({
+      queryFn: pool.query.bind(pool),
+      sessionId: WHATSAPP_SESSION_ID,
+    });
+    if (!hasCreds && connectionState === 'DISCONNECTED') {
+      return { ok: false, error: 'WhatsApp is not connected yet. Please scan the QR code first.' };
+    }
+    if (hasCreds) {
+      initWhatsApp({ printTerminalQr: false }).catch((err) => {
+        console.warn('[WhatsApp] Auto-wake error:', err.message);
+      });
+    }
+  }
+
+  const waited = await waitForSocketOpen(timeoutMs);
+  if (waited.ok && connectionState === 'CONNECTED' && sock) {
+    return { ok: true };
+  }
+  return { ok: false, error: 'WhatsApp is not connected yet. Please scan the QR code first.' };
 }
 
 /**
@@ -213,22 +326,34 @@ async function sendDirectMessage(phoneNumber, messageText) {
     };
   }
 
-  if (connectionState !== 'CONNECTED' || !sock) {
+  const ready = await ensureConnected(15000);
+  if (!ready.ok || !sock) {
     return {
       success: false,
-      error: 'WhatsApp is not connected yet. Please scan the QR code first.',
+      error: ready.error || 'WhatsApp is not connected yet. Please scan the QR code first.',
       status: connectionState,
     };
   }
 
-  try {
-    const jid = `91${clean}@s.whatsapp.net`;
-    const result = await sock.sendMessage(jid, { text: messageText });
-    console.log(`[WhatsApp Sent] Delivered to ${jid}`);
-    return { success: true, messageId: result.key.id, to: clean };
-  } catch (err) {
-    console.error(`[WhatsApp Send Error] To: ${clean}`, err.message);
-    return { success: false, error: err.message };
+  const jid = `91${clean}@s.whatsapp.net`;
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      const result = await sock.sendMessage(jid, { text: messageText });
+      console.log(`[WhatsApp Sent] Delivered to ${jid}`);
+      return { success: true, messageId: result.key.id, to: clean };
+    } catch (err) {
+      const msg = String(err?.message || '');
+      const isSocketDrop = /connection closed|not open|stream errored|timed out/i.test(msg);
+      if (attempt === 1 && isSocketDrop) {
+        console.warn(`[WhatsApp] Socket dropped mid-send (${msg}); reconnecting for retry...`);
+        connectionState = 'DISCONNECTED';
+        sock = null;
+        const retryReady = await ensureConnected(12000);
+        if (retryReady.ok && sock) continue;
+      }
+      console.error(`[WhatsApp Send Error] To: ${clean}`, msg);
+      return { success: false, error: msg || 'Failed to send WhatsApp message' };
+    }
   }
 }
 
@@ -344,6 +469,16 @@ async function sendResultAlert({ enrollmentNo, semester, sgpa, resultStatus }) {
  * Send Broadcast Announcement (Delivers to whitelisted students & faculty)
  */
 async function sendBroadcastNotice({ title = 'DEPARTMENT ALERT', message, authorName = 'Dr.(Mrs.) N. F. Shaikh' }) {
+  const ready = await ensureConnected(15000);
+  if (!ready.ok) {
+    return [{
+      enrollment_no: 'BROADCAST',
+      success: false,
+      error: ready.error,
+      status: connectionState,
+    }];
+  }
+
   const results = [];
   const enrollments = Array.from(ALLOWED_ENROLLMENTS);
 

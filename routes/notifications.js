@@ -178,6 +178,15 @@ router.post('/whatsapp/broadcast', verifyToken, requireRole('hod'), async (req, 
     authorName: author || req.user.name || 'Dr.(Mrs.) N. F. Shaikh',
   });
 
+  const anySuccess = results.some(r => r.success);
+  if (!anySuccess && results.length > 0) {
+    return res.status(results[0].blocked ? 403 : 500).json({
+      success: false,
+      error: results[0].error || 'Failed to broadcast WhatsApp message',
+      results,
+    });
+  }
+
   res.json({ success: true, count: results.length, results });
 });
 
