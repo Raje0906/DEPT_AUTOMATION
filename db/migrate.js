@@ -1628,6 +1628,15 @@ async function runMigrations() {
         ('Laboratory Practice VI', '410255', 8, 2, 'Computer Engineering', 0, 25, 0, TRUE, 'practical'),
         ('Project Stage - II', '410256', 8, 6, 'Computer Engineering', 0, 50, 0, TRUE, 'practical')
       ON CONFLICT (code) DO NOTHING;
+
+      -- Persistent Baileys WhatsApp session store (survives ephemeral container redeploys)
+      CREATE TABLE IF NOT EXISTS whatsapp_auth_state (
+        session_id VARCHAR(64)  NOT NULL DEFAULT 'default',
+        key_id     VARCHAR(255) NOT NULL,
+        data_json  TEXT         NOT NULL,
+        updated_at TIMESTAMPTZ  DEFAULT NOW(),
+        PRIMARY KEY (session_id, key_id)
+      );
     `);
 
     await client.query('COMMIT');

@@ -1,12 +1,11 @@
 const path = require('path');
 const fs = require('fs');
 const pool = require('../db/pool');
+const { createPostgresAuthState } = require('./whatsappAuthStore');
 
-// Directory to store session authentication tokens
-const SESSION_DIR = path.join(__dirname, '..', 'data', 'whatsapp_session');
-if (!fs.existsSync(SESSION_DIR)) {
-  fs.mkdirSync(SESSION_DIR, { recursive: true });
-}
+// Legacy local folder (cleaned up only on explicit WhatsApp logout if present)
+const LEGACY_SESSION_DIR = path.join(__dirname, '..', 'data', 'whatsapp_session');
+const WHATSAPP_SESSION_ID = process.env.WHATSAPP_SESSION_ID || 'default';
 
 // ─── STRICT TESTING WHITELIST ────────────────────────────────────────────────
 // The user specified that notifications must ONLY be sent to these 4 students:
@@ -78,12 +77,16 @@ async function initWhatsApp(options = { printTerminalQr: true }) {
     connectionState = 'CONNECTING';
 
     const baileys = await import('@whiskeysockets/baileys');
-    const { makeWASocket, useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion } = baileys;
+    const { makeWASocket, DisconnectReason, fetchLatestBaileysVersion } = baileys;
     const { Boom } = await import('@hapi/boom');
     const qrcode = (await import('qrcode-terminal')).default;
     const pino = (await import('pino')).default;
 
-    const { state, saveCreds } = await useMultiFileAuthState(SESSION_DIR);
+    const { state, saveCreds, clearSession } = await createPostgresAuthState({
+      queryFn: pool.query.bind(pool),
+      baileys,
+      sessionId: WHATSAPP_SESSION_ID,
+    });
     let version;
     try {
       const v = await fetchLatestBaileysVersion();
@@ -92,7 +95,7 @@ async function initWhatsApp(options = { printTerminalQr: true }) {
       version = [2, 3000, 1043857760];
     }
 
-    console.log(`[WhatsApp] Connecting with Baileys v${version.join('.')}...`);
+    console.log(`[WhatsApp] Connecting with Baileys v${version.join('.')} (PostgreSQL session: ${WHATSAPP_SESSION_ID})...`);
 
     sock = makeWASocket({
       version,
@@ -145,12 +148,14 @@ async function initWhatsApp(options = { printTerminalQr: true }) {
         if (isLoggedOut) {
           console.warn('[WhatsApp] Session logged out. Removing invalid credentials to generate fresh QR...');
           try {
-            const files = fs.readdirSync(SESSION_DIR);
-            for (const file of files) {
-              fs.unlinkSync(path.join(SESSION_DIR, file));
+            await clearSession();
+            if (fs.existsSync(LEGACY_SESSION_DIR)) {
+              for (const file of fs.readdirSync(LEGACY_SESSION_DIR)) {
+                fs.unlinkSync(path.join(LEGACY_SESSION_DIR, file));
+              }
             }
           } catch (e) {
-            console.error('[WhatsApp] Error clearing session folder:', e.message);
+            console.error('[WhatsApp] Error clearing session store:', e.message);
           }
         }
 
