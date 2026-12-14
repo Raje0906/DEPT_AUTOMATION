@@ -6,6 +6,8 @@ import api, {
   clearStoredAuth,
   getSessionExpiresAt,
   isSessionExpired,
+  maybeRefreshBackendToken,
+  touchSessionActivity,
 } from '../api/axios';
 import { clearAllAttendanceCaches } from '../utils/offlineAttendanceQueue';
 
@@ -125,32 +127,73 @@ export function AuthProvider({ children }) {
       });
   }, [logout]);
 
-  // Enforce strict 10-minute expiry timer (handles both active tabs and sleep/tab-switch wakeups)
+  // Enforce 10-minute INACTIVITY timeout: stays active while working, logs out after 10 min idle
   useEffect(() => {
     if (!user) return undefined;
 
+    let timerId = null;
+    let lastTouchAt = 0;
+
     const handleExpire = () => {
       logout();
-      toast.error('Session expired after 10 minutes. Please sign in again.');
+      toast.error('Session expired after 10 minutes of inactivity. Please sign in again.');
     };
 
-    const expiresAt = getSessionExpiresAt();
-    if (!expiresAt || Date.now() >= expiresAt) {
-      handleExpire();
-      return undefined;
-    }
+    const scheduleTimer = () => {
+      if (timerId) window.clearTimeout(timerId);
+      const expiresAt = getSessionExpiresAt();
+      if (!expiresAt || isSessionExpired()) {
+        handleExpire();
+        return;
+      }
+      const remainingMs = Math.max(0, expiresAt - Date.now());
+      timerId = window.setTimeout(() => {
+        if (isSessionExpired()) {
+          handleExpire();
+        } else {
+          scheduleTimer();
+        }
+      }, remainingMs);
+    };
 
-    const remainingMs = Math.max(0, expiresAt - Date.now());
-    const timerId = window.setTimeout(handleExpire, remainingMs);
+    const recordActivity = () => {
+      const now = Date.now();
+      if (now - lastTouchAt < 15000) return;
+      lastTouchAt = now;
+      if (isSessionExpired()) {
+        handleExpire();
+        return;
+      }
+      touchSessionActivity();
+      maybeRefreshBackendToken();
+      scheduleTimer();
+    };
+
+    const onApiActivity = () => {
+      lastTouchAt = Date.now();
+      scheduleTimer();
+    };
 
     const checkOnResume = () => {
-      if (isSessionExpired()) handleExpire();
+      if (isSessionExpired()) {
+        handleExpire();
+      } else {
+        scheduleTimer();
+      }
     };
+
+    scheduleTimer();
+
+    const activityEvents = ['pointerdown', 'keydown', 'scroll', 'touchstart', 'mousemove'];
+    activityEvents.forEach((evt) => window.addEventListener(evt, recordActivity, { passive: true }));
+    window.addEventListener('session-activity', onApiActivity);
     window.addEventListener('focus', checkOnResume);
     document.addEventListener('visibilitychange', checkOnResume);
 
     return () => {
-      window.clearTimeout(timerId);
+      if (timerId) window.clearTimeout(timerId);
+      activityEvents.forEach((evt) => window.removeEventListener(evt, recordActivity));
+      window.removeEventListener('session-activity', onApiActivity);
       window.removeEventListener('focus', checkOnResume);
       document.removeEventListener('visibilitychange', checkOnResume);
     };

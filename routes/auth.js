@@ -247,7 +247,7 @@ router.post('/login', loginLimiter, async (req, res) => {
     };
 
     const token = jwt.sign(payload, process.env.JWT_SECRET, {
-      expiresIn: '10m',
+      expiresIn: '15m',
     });
 
 
@@ -420,6 +420,28 @@ router.get('/me', verifyToken, async (req, res) => {
     }
     res.json({ user: { ...user, ...extra } });
   } catch (err) {
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// ─── POST /api/auth/refresh ──────────────────────────────────────────────────
+// Extends sliding session while user is actively working in the portal
+router.post('/refresh', verifyToken, async (req, res) => {
+  try {
+    const userRes = await pool.query(
+      `SELECT id, is_active FROM users WHERE id = $1`,
+      [req.user.id]
+    );
+    if (userRes.rows.length === 0 || !userRes.rows[0].is_active) {
+      return res.status(401).json({ error: 'Account is inactive or no longer exists' });
+    }
+    const { iat, exp, nbf, jti, ...claims } = req.user;
+    const token = jwt.sign(claims, process.env.JWT_SECRET, {
+      expiresIn: '15m',
+    });
+    res.json({ token });
+  } catch (err) {
+    console.error('[Auth] Token refresh error:', err.message);
     res.status(500).json({ error: 'Internal server error' });
   }
 });

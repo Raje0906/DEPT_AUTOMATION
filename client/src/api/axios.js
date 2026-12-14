@@ -11,6 +11,11 @@ const getBaseUrl = () => {
 
 export const SESSION_DURATION_MS = 10 * 60 * 1000;
 export const SESSION_EXPIRY_KEY = 'session_expires_at';
+const JWT_REFRESH_THRESHOLD_MS = 8 * 60 * 1000;
+const JWT_REFRESH_COOLDOWN_MS = 60 * 1000;
+
+let refreshInFlight = null;
+let lastRefreshAttemptAt = 0;
 
 export function clearStoredAuth() {
   sessionStorage.removeItem('token');
@@ -19,6 +24,22 @@ export function clearStoredAuth() {
   localStorage.removeItem('token');
   localStorage.removeItem('user');
   localStorage.removeItem(SESSION_EXPIRY_KEY);
+}
+
+export function getJwtExpiryMs(token = sessionStorage.getItem('token')) {
+  try {
+    const parts = String(token || '').split('.');
+    if (parts.length === 3) {
+      const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+      const payload = JSON.parse(atob(base64));
+      if (typeof payload?.exp === 'number') {
+        return payload.exp * 1000;
+      }
+    }
+  } catch {
+    // Ignore malformed token payload
+  }
+  return null;
 }
 
 export function getSessionExpiresAt() {
@@ -31,7 +52,18 @@ export function isSessionExpired() {
   const token = sessionStorage.getItem('token');
   if (!token) return true;
   const expiresAt = getSessionExpiresAt();
-  return !expiresAt || Date.now() >= expiresAt;
+  if (!expiresAt || Date.now() >= expiresAt) return true;
+  const jwtExp = getJwtExpiryMs(token);
+  if (jwtExp && Date.now() >= jwtExp) return true;
+  return false;
+}
+
+export function touchSessionActivity() {
+  const token = sessionStorage.getItem('token');
+  if (!token || isSessionExpired()) return null;
+  const nextExpiry = Date.now() + SESSION_DURATION_MS;
+  sessionStorage.setItem(SESSION_EXPIRY_KEY, String(nextExpiry));
+  return nextExpiry;
 }
 
 const api = axios.create({
@@ -39,7 +71,37 @@ const api = axios.create({
   headers: { 'Content-Type': 'application/json' },
 });
 
-// Attach JWT from tab sessionStorage on every request and block expired sessions
+export function maybeRefreshBackendToken() {
+  const token = sessionStorage.getItem('token');
+  if (!token || isSessionExpired()) return Promise.resolve(null);
+  const jwtExp = getJwtExpiryMs(token);
+  if (!jwtExp || jwtExp - Date.now() > JWT_REFRESH_THRESHOLD_MS) {
+    return Promise.resolve(token);
+  }
+  if (refreshInFlight) return refreshInFlight;
+  if (Date.now() - lastRefreshAttemptAt < JWT_REFRESH_COOLDOWN_MS) {
+    return Promise.resolve(token);
+  }
+
+  lastRefreshAttemptAt = Date.now();
+  refreshInFlight = api
+    .post('/auth/refresh')
+    .then((res) => {
+      const newToken = res.data?.token;
+      if (newToken && !isSessionExpired()) {
+        sessionStorage.setItem('token', newToken);
+        return newToken;
+      }
+      return null;
+    })
+    .catch(() => null)
+    .finally(() => {
+      refreshInFlight = null;
+    });
+  return refreshInFlight;
+}
+
+// Attach JWT from tab sessionStorage on every request and slide the 10-min inactivity window
 api.interceptors.request.use((config) => {
   const token = sessionStorage.getItem('token');
   if (!token) return config;
@@ -48,10 +110,16 @@ api.interceptors.request.use((config) => {
   if (!isAuthReq && isSessionExpired()) {
     clearStoredAuth();
     window.location.href = '/login';
-    return Promise.reject(new Error('Session expired after 10 minutes'));
+    return Promise.reject(new Error('Session expired due to 10 minutes of inactivity'));
   }
 
-  config.headers.Authorization = `Bearer ${token}`;
+  if (!isAuthReq) {
+    touchSessionActivity();
+    maybeRefreshBackendToken();
+    window.dispatchEvent(new Event('session-activity'));
+  }
+
+  config.headers.Authorization = `Bearer ${sessionStorage.getItem('token') || token}`;
   return config;
 });
 
