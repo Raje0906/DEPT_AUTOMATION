@@ -290,7 +290,9 @@ async function getFacultyLabBoard({ subjectId, division, semester = 5, academicY
       [Number(subjectId), normDiv, Number(semester), academicYear]
     ),
     pool.query(
-      `SELECT s.id AS student_id, s.roll_no, s.enrollment_no, s.lab_batch, u.name,
+      `SELECT s.id AS student_id, s.roll_no, s.enrollment_no,
+              COALESCE(NULLIF(s.university_prn, ''), CASE WHEN s.enrollment_no ~ '^7[0-9A-Za-z]+$' THEN UPPER(TRIM(s.enrollment_no)) ELSE NULL END) AS university_prn,
+              s.lab_batch, u.name,
               tw.total_tw_marks AS saved_tw_marks,
               sem.status AS exam_mark_status,
               sem.marks_obtained AS official_tw_marks
@@ -349,6 +351,7 @@ async function getFacultyLabBoard({ subjectId, division, semester = 5, academicY
       student_id: st.student_id,
       roll_no: st.roll_no,
       enrollment_no: st.enrollment_no,
+      university_prn: st.university_prn || null,
       lab_batch: st.lab_batch || 'P',
       name: st.name,
       saved_tw_marks: st.saved_tw_marks !== null && st.saved_tw_marks !== undefined ? Number(st.saved_tw_marks) : null,
@@ -525,7 +528,9 @@ async function syncCalculatedTermWork({ subjectId, division, semester = 5, acade
  */
 async function getStudentLabOverview({ userId, semester = 5, academicYear = '2026-27' }) {
   const stRes = await pool.query(
-    `SELECT s.id, s.roll_no, s.enrollment_no, s.division, s.current_semester, s.lab_batch, u.name
+    `SELECT s.id, s.roll_no, s.enrollment_no,
+            COALESCE(NULLIF(s.university_prn, ''), CASE WHEN s.enrollment_no ~ '^7[0-9A-Za-z]+$' THEN UPPER(TRIM(s.enrollment_no)) ELSE NULL END) AS university_prn,
+            s.division, s.current_semester, s.lab_batch, u.name
      FROM students s
      JOIN users u ON u.id = s.user_id
      WHERE s.user_id = $1`,
@@ -659,6 +664,7 @@ async function getStudentLabOverview({ userId, semester = 5, academicYear = '202
       name: student.name,
       roll_no: student.roll_no,
       enrollment_no: student.enrollment_no,
+      university_prn: student.university_prn || null,
       division: normDiv,
       lab_batch: student.lab_batch || 'P',
       semester: targetSem,

@@ -66,6 +66,7 @@ export default function ClassReports() {
     return (
       s.name?.toLowerCase().includes(q) ||
       s.roll_no?.toLowerCase().includes(q) ||
+      s.university_prn?.toLowerCase().includes(q) ||
       s.enrollment_no?.toLowerCase().includes(q) ||
       s.grade?.toLowerCase().includes(q)
     );
@@ -316,7 +317,7 @@ export default function ClassReports() {
                       <tr className="border-b border-gray-200 text-gray-500 uppercase tracking-wider text-[10px]">
                         <th className="py-2 px-2">Rank</th>
                         <th className="py-2 px-2">Student Name</th>
-                        <th className="py-2 px-2">Roll No</th>
+                        <th className="py-2 px-2">University PRN</th>
                         <th className="py-2 px-2 text-right">Marks</th>
                         <th className="py-2 px-2 text-center">Grade</th>
                       </tr>
@@ -331,7 +332,7 @@ export default function ClassReports() {
                             {t.name}
                           </td>
                           <td className="py-2.5 px-2 font-mono text-[11px] text-gray-600">
-                            {t.roll}
+                            {t.prn || t.roll}
                           </td>
                           <td className="py-2.5 px-2 text-right font-mono font-bold text-gray-900">
                             {t.marks}
@@ -366,7 +367,7 @@ export default function ClassReports() {
               <div className="w-full sm:w-64">
                 <input
                   type="text"
-                  placeholder="Search by name, roll, grade…"
+                  placeholder="Search by name, PRN, grade…"
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
                   className="w-full px-3 py-1.5 border border-gray-300 rounded text-xs bg-white text-gray-900 focus:outline-none focus:border-navy"
@@ -383,8 +384,7 @@ export default function ClassReports() {
                 <table className="w-full text-left text-xs">
                   <thead className="sticky top-0 bg-slate-50 border-b border-gray-200 z-10">
                     <tr className="text-gray-600 uppercase tracking-wider text-[10px] font-bold">
-                      <th className="py-2.5 px-3">Roll No</th>
-                      <th className="py-2.5 px-3">PRN</th>
+                      <th className="py-2.5 px-3">University PRN</th>
                       <th className="py-2.5 px-3">Student Name</th>
                       <th className="py-2.5 px-3 text-right">In-Sem (30M)</th>
                       <th className="py-2.5 px-3 text-right">End-Sem / Lab</th>
@@ -397,10 +397,7 @@ export default function ClassReports() {
                     {filteredRoster.map((s) => (
                       <tr key={s.student_id} className="hover:bg-slate-50/80 transition-colors">
                         <td className="py-2 px-3 font-mono font-bold text-gray-800">
-                          {s.roll_no}
-                        </td>
-                        <td className="py-2 px-3 font-mono text-[11px] text-gray-500">
-                          {s.enrollment_no}
+                          {s.university_prn || s.enrollment_no}
                         </td>
                         <td className="py-2 px-3 font-semibold text-gray-900">
                           {s.name}

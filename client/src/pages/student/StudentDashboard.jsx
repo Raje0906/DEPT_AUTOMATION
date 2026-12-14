@@ -44,7 +44,7 @@ export default function StudentDashboard() {
           Welcome, {user?.name?.split(' ')[0]}
         </h1>
         <p className="text-sm sm:text-base text-draft mt-1 font-medium">
-          {user?.roll_no} · Semester {currentSem} · Division {user?.division} · {user?.batch || '2025–26'}
+          {user?.university_prn || user?.enrollment_no} · Semester {currentSem} · Division {user?.division} · {user?.batch || '2025–26'}
         </p>
       </div>
 

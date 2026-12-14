@@ -78,7 +78,7 @@ export default function StudentClubActivities() {
       : 'TE-B';
     setRegFormData({
       student_name: user?.name || '',
-      prn: user?.enrollment_no || user?.roll_no || '',
+      prn: user?.university_prn || user?.enrollment_no || user?.roll_no || '',
       roll_no: user?.roll_no || '',
       division: divStr,
       class_year: user?.class_year || 'TE',
@@ -878,8 +878,8 @@ export default function StudentClubActivities() {
                         <strong className="text-ink">{user?.name}</strong>
                       </div>
                       <div>
-                        <span className="text-draft block">PRN / Roll:</span>
-                        <strong className="text-ink">{user?.enrollment_no || user?.roll_no}</strong>
+                        <span className="text-draft block">University PRN:</span>
+                        <strong className="text-ink">{user?.university_prn || user?.enrollment_no || user?.roll_no}</strong>
                       </div>
                       <div>
                         <span className="text-draft block">Class:</span>
@@ -927,7 +927,7 @@ export default function StudentClubActivities() {
                     </div>
 
                     <div>
-                      <label className="input-label">PRN No / Roll No</label>
+                      <label className="input-label">University PRN</label>
                       <input
                         type="text"
                         required
@@ -1301,7 +1301,7 @@ export default function StudentClubActivities() {
                         {clubMembers.map((m) => (
                           <tr key={m.id}>
                             <td className="font-bold text-ink">{m.student_name}</td>
-                            <td className="font-mono text-xs text-draft">{m.prn || m.roll_no || '—'}</td>
+                            <td className="font-mono text-xs text-draft">{m.university_prn || m.prn || '—'}</td>
                             <td className="text-xs font-mono">{m.division || m.class_year}</td>
                             <td>
                               <span className="badge badge-draft text-[10px]">{m.role}</span>

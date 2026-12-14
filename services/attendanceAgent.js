@@ -103,7 +103,7 @@ function synthesizeActionPlan({ student, overallPercentage, tier, subjectShortfa
   }
 
   const undertakingText =
-    `I, ${student.name} (Roll No: ${student.roll_no}, PRN: ${student.enrollment_no}, Division: ${student.division}), ` +
+    `I, ${student.name} (Roll No: ${student.roll_no}, PRN: ${student.university_prn || student.enrollment_no}, Division: ${student.division}), ` +
     `acknowledge that my attendance is currently ${Number(overallPercentage).toFixed(2)}%, which is below the mandatory ${thresholdPct}% SPPU/institutional requirement. ` +
     `I undertake to complete all ${remedialTasks.length} assigned remedial deliverables and maintain regular attendance in the upcoming month, failing which I accept detention/term-work penalty as per university norms.`;
 
@@ -175,7 +175,9 @@ async function runDefaulterAudit({ division, month, academicYear = '2026-27', se
 
   // Pull monthly ledger for this division + month
   const ledgerRes = await pool.query(
-    `SELECT s.id AS student_id, s.roll_no, s.enrollment_no, s.division, s.mobile, u.name, u.email,
+    `SELECT s.id AS student_id, s.roll_no, s.enrollment_no,
+            COALESCE(NULLIF(s.university_prn, ''), CASE WHEN s.enrollment_no ~ '^7[0-9A-Za-z]+$' THEN UPPER(TRIM(s.enrollment_no)) ELSE NULL END) AS university_prn,
+            s.division, s.mobile, u.name, u.email,
             sma.subject_id, sub.code AS subject_code, sub.name AS subject_name, sub.subject_type,
             sma.total_lectures, sma.attended_lectures, sma.od_medical_lectures
      FROM students s
@@ -186,7 +188,7 @@ async function runDefaulterAudit({ division, month, academicYear = '2026-27', se
        AND sma.month = $2
        AND sma.academic_year = $3
        AND sma.session_type = 'ALL'
-     ORDER BY s.roll_no ASC, sub.code ASC`,
+     ORDER BY NULLIF(regexp_replace(COALESCE(NULLIF(s.university_prn, ''), CASE WHEN s.enrollment_no ~ '^7[0-9A-Za-z]+$' THEN UPPER(TRIM(s.enrollment_no)) ELSE NULL END), '[^0-9]', '', 'g'), '')::bigint ASC NULLS LAST, COALESCE(NULLIF(s.university_prn, ''), UPPER(TRIM(s.enrollment_no))) ASC, sub.code ASC`,
     [normDiv, month, academicYear]
   );
 
@@ -199,6 +201,7 @@ async function runDefaulterAudit({ division, month, academicYear = '2026-27', se
           id: row.student_id,
           roll_no: row.roll_no,
           enrollment_no: row.enrollment_no,
+          university_prn: row.university_prn || null,
           division: row.division,
           mobile: row.mobile,
           name: row.name,

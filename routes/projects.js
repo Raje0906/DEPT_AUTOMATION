@@ -1832,7 +1832,9 @@ router.get('/hod/students/search', verifyToken, requireProjectCoordinatorOrHOD, 
 
     const acadYear = req.query.academic_year || '2026-27';
     const results = await pool.query(
-      `SELECT s.id as student_id, s.user_id, s.roll_no, s.enrollment_no, s.division, s.batch,
+      `SELECT s.id as student_id, s.user_id, s.roll_no, s.enrollment_no,
+              COALESCE(NULLIF(s.university_prn, ''), CASE WHEN s.enrollment_no ~ '^7[0-9A-Za-z]+$' THEN UPPER(TRIM(s.enrollment_no)) ELSE NULL END) AS university_prn,
+              s.division, s.batch,
               u.name, u.email,
               (SELECT gm2.mobile_no FROM project_group_members gm2 WHERE (gm2.student_id = s.id OR gm2.roll_no = s.enrollment_no OR gm2.roll_no = s.roll_no) AND gm2.mobile_no IS NOT NULL AND gm2.mobile_no != '' LIMIT 1) as mobile_no,
               gm.group_id as current_group_id, g.group_code as current_group_code
@@ -1844,14 +1846,16 @@ router.get('/hod/students/search', verifyToken, requireProjectCoordinatorOrHOD, 
          u.name ILIKE $2
          OR s.roll_no ILIKE $2
          OR s.enrollment_no ILIKE $2
+         OR s.university_prn ILIKE $2
          OR u.email ILIKE $2
        )
        ORDER BY 
          CASE 
+           WHEN UPPER(s.university_prn) = UPPER($3) THEN 0
            WHEN UPPER(s.enrollment_no) = UPPER($3) THEN 1
            WHEN UPPER(s.roll_no) = UPPER($3) THEN 2
            WHEN UPPER(u.name) = UPPER($3) THEN 3
-           WHEN s.enrollment_no ILIKE $4 THEN 4
+           WHEN s.university_prn ILIKE $4 OR s.enrollment_no ILIKE $4 THEN 4
            ELSE 5
          END, u.name ASC
        LIMIT 15`,

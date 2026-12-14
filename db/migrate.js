@@ -1557,6 +1557,10 @@ async function runMigrations() {
 
       CREATE INDEX IF NOT EXISTS idx_exam_seating_plan_room
         ON exam_seating_allocations(plan_id, room_no, bench_row, bench_col);
+      ALTER TABLE students ADD COLUMN IF NOT EXISTS university_prn VARCHAR(40);
+      ALTER TABLE exam_seating_allocations ADD COLUMN IF NOT EXISTS university_prn VARCHAR(40);
+      CREATE INDEX IF NOT EXISTS idx_students_university_prn_upper
+        ON students (UPPER(TRIM(university_prn)));
 
       CREATE TABLE IF NOT EXISTS exam_invigilation_duties (
         id                    SERIAL PRIMARY KEY,
@@ -1628,6 +1632,11 @@ async function runMigrations() {
         ('Laboratory Practice VI', '410255', 8, 2, 'Computer Engineering', 0, 25, 0, TRUE, 'practical'),
         ('Project Stage - II', '410256', 8, 6, 'Computer Engineering', 0, 50, 0, TRUE, 'practical')
       ON CONFLICT (code) DO NOTHING;
+
+      UPDATE students
+      SET university_prn = UPPER(TRIM(enrollment_no))
+      WHERE (university_prn IS NULL OR TRIM(university_prn) = '')
+        AND enrollment_no ~ '^7[0-9A-Za-z]+$';
 
       -- Persistent Baileys WhatsApp session store (survives ephemeral container redeploys)
       CREATE TABLE IF NOT EXISTS whatsapp_auth_state (

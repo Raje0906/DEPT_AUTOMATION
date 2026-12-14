@@ -293,15 +293,19 @@ router.get('/my-submission', verifyToken, async (req, res) => {
     const sessionId = req.query.sessionId ? parseInt(req.query.sessionId, 10) : null;
 
     // Student profile prefill
-    let studentProfile = { name: req.user.name, email: req.user.email, prn: '', division: '', roll_no: '', mobile: '', batch: '' };
+    let studentProfile = { name: req.user.name, email: req.user.email, prn: '', university_prn: '', division: '', roll_no: '', mobile: '', batch: '' };
     if (req.user.role === 'student') {
       const stRes = await pool.query(
-        'SELECT roll_no, enrollment_no, division, batch, mobile FROM students WHERE user_id = $1',
+        `SELECT roll_no, enrollment_no,
+                COALESCE(NULLIF(university_prn, ''), CASE WHEN enrollment_no ~ '^7[0-9A-Za-z]+$' THEN UPPER(TRIM(enrollment_no)) ELSE NULL END) AS university_prn,
+                division, batch, mobile
+         FROM students WHERE user_id = $1`,
         [req.user.id]
       );
       if (stRes.rows.length > 0) {
         studentProfile.roll_no = stRes.rows[0].roll_no || '';
-        studentProfile.prn = stRes.rows[0].enrollment_no || stRes.rows[0].roll_no || '';
+        studentProfile.university_prn = stRes.rows[0].university_prn || '';
+        studentProfile.prn = stRes.rows[0].university_prn || stRes.rows[0].enrollment_no || stRes.rows[0].roll_no || '';
         studentProfile.division = stRes.rows[0].division || '';
         studentProfile.batch = stRes.rows[0].batch || '';
         studentProfile.mobile = stRes.rows[0].mobile || req.user.phone || '';

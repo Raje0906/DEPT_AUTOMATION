@@ -13,7 +13,9 @@ router.use(verifyToken, requireRole('student'));
 // Helper: get student record from user_id
 async function getStudent(userId) {
   const res = await pool.query(
-    `SELECT s.id, s.roll_no, s.enrollment_no, s.batch, s.current_semester, s.division, u.name, u.department
+    `SELECT s.id, s.roll_no, s.enrollment_no,
+            COALESCE(NULLIF(s.university_prn, ''), CASE WHEN s.enrollment_no ~ '^7[0-9A-Za-z]+$' THEN UPPER(TRIM(s.enrollment_no)) ELSE NULL END) AS university_prn,
+            s.batch, s.current_semester, s.division, u.name, u.department
      FROM students s JOIN users u ON u.id = s.user_id WHERE s.user_id = $1`,
     [userId]
   );

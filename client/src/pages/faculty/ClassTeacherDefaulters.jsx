@@ -146,10 +146,9 @@ export default function ClassTeacherDefaulters() {
 
     autoTable(doc, {
       startY: 30,
-      head: [['Roll No', 'PRN', 'Student Name', 'Attendance %', 'Tier', 'Undertaking']],
+      head: [['University PRN', 'Student Name', 'Attendance %', 'Tier', 'Undertaking']],
       body: audits.map(a => [
-        a.roll_no,
-        a.enrollment_no,
+        a.university_prn || a.enrollment_no,
         a.name,
         `${a.overall_percentage}%`,
         a.defaulter_tier,
@@ -267,7 +266,7 @@ export default function ClassTeacherDefaulters() {
           <table className="w-full text-sm text-left">
             <thead className="bg-paper text-xs uppercase text-draft border-b border-rule">
               <tr>
-                <th className="py-2.5 px-3">Roll / PRN</th>
+                <th className="py-2.5 px-3">University PRN</th>
                 <th className="py-2.5 px-3">Student</th>
                 <th className="py-2.5 px-3 text-right">Overall %</th>
                 <th className="py-2.5 px-3">Tier</th>
@@ -279,7 +278,7 @@ export default function ClassTeacherDefaulters() {
             <tbody className="divide-y divide-rule">
               {audits.map(a => (
                 <tr key={a.id}>
-                  <td className="py-2.5 px-3 font-mono text-xs">{a.roll_no}<div className="text-draft">{a.enrollment_no}</div></td>
+                  <td className="py-2.5 px-3 font-mono text-xs font-semibold text-navy">{a.university_prn || a.enrollment_no}</td>
                   <td className="py-2.5 px-3 font-medium text-ink">{a.name}</td>
                   <td className="py-2.5 px-3 text-right font-mono font-bold text-fail">{a.overall_percentage}%</td>
                   <td className="py-2.5 px-3">
@@ -311,8 +310,7 @@ export default function ClassTeacherDefaulters() {
           <table className="w-full text-sm text-left">
             <thead className="bg-paper text-xs uppercase text-draft border-b border-rule">
               <tr>
-                <th className="py-2.5 px-3">Roll No</th>
-                <th className="py-2.5 px-3">PRN</th>
+                <th className="py-2.5 px-3">University PRN</th>
                 <th className="py-2.5 px-3">Student Name</th>
                 <th className="py-2.5 px-3 text-right">Attended / Total</th>
                 <th className="py-2.5 px-3 text-right">%</th>
@@ -321,8 +319,7 @@ export default function ClassTeacherDefaulters() {
             <tbody className="divide-y divide-rule">
               {studentsOverview.map(s => (
                 <tr key={s.student_id}>
-                  <td className="py-2 px-3 font-mono text-xs">{s.roll_no}</td>
-                  <td className="py-2 px-3 font-mono text-xs text-draft">{s.enrollment_no}</td>
+                  <td className="py-2 px-3 font-mono text-xs text-navy font-semibold">{s.university_prn || s.enrollment_no}</td>
                   <td className="py-2 px-3 font-medium">{s.name}</td>
                   <td className="py-2 px-3 text-right font-mono text-xs">{s.attendedEffective} / {s.total}</td>
                   <td className={`py-2 px-3 text-right font-mono font-bold ${
@@ -341,7 +338,7 @@ export default function ClassTeacherDefaulters() {
             <div key={l.id} className="panel p-4 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <div className="text-xs font-mono text-navy">
-                  {l.roll_no} · {l.student_name} · {l.leave_type} ({String(l.from_date).slice(0, 10)} → {String(l.to_date).slice(0, 10)})
+                  {l.university_prn || l.enrollment_no} · {l.student_name} · {l.leave_type} ({String(l.from_date).slice(0, 10)} → {String(l.to_date).slice(0, 10)})
                 </div>
                 <p className="text-sm text-ink mt-1">{l.reason}</p>
                 {l.proof_url && (

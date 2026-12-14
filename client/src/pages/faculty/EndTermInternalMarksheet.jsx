@@ -223,7 +223,7 @@ export default function EndTermInternalMarksheet() {
                 <thead>
                   <tr className="bg-gray-100 border-b border-gray-200 text-gray-600 text-[11px] font-semibold">
                     <th className="py-2 px-3 w-10 text-center">Sr.</th>
-                    <th className="py-2 px-3">Roll No</th>
+                    <th className="py-2 px-3">University PRN</th>
                     <th className="py-2 px-3">Student Name</th>
                     <th className="py-2 px-2 text-center text-gray-500">Att. (5)</th>
                     <th className="py-2 px-2 text-center text-gray-500">Ass 1 (7)</th>
@@ -250,7 +250,7 @@ export default function EndTermInternalMarksheet() {
                           {idx + 1}
                         </td>
                         <td className="py-2 px-3 font-mono font-bold text-gray-900">
-                          {st.roll_no}
+                          {st.university_prn || st.enrollment_no}
                         </td>
                         <td className="py-2 px-3 font-medium text-gray-900">
                           {st.student_name}

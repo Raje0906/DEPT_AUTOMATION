@@ -241,8 +241,7 @@ export default function TimetableManager() {
             <table className="w-full text-sm text-left">
               <thead className="bg-paper text-xs uppercase text-draft border-b border-rule">
                 <tr>
-                  <th className="py-2 px-3">Roll No</th>
-                  <th className="py-2 px-3">PRN</th>
+                  <th className="py-2 px-3">University PRN</th>
                   <th className="py-2 px-3">Student Name</th>
                   <th className="py-2 px-3">Lab Batch</th>
                 </tr>
@@ -250,8 +249,7 @@ export default function TimetableManager() {
               <tbody className="divide-y divide-rule">
                 {students.map(st => (
                   <tr key={st.id}>
-                    <td className="py-2 px-3 font-mono text-xs">{st.roll_no}</td>
-                    <td className="py-2 px-3 font-mono text-xs text-draft">{st.enrollment_no}</td>
+                    <td className="py-2 px-3 font-mono text-xs font-semibold text-navy">{st.university_prn || st.enrollment_no}</td>
                     <td className="py-2 px-3">{st.name}</td>
                     <td className="py-2 px-3">
                       <select

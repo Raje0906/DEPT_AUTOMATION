@@ -121,7 +121,7 @@ export default function MarksApproval() {
             onChange={(e) => setComment(e.target.value)}
             rows={3}
             className="w-full p-2.5 bg-white border border-amber-300 rounded-lg text-sm focus:ring-2 focus:ring-amber-500"
-            placeholder="e.g., Please verify the Insem marks for roll numbers 12 and 15..."
+            placeholder="e.g., Please verify the Insem marks for PRN 72313148B..."
           />
           <div className="flex justify-end gap-2 mt-3">
             <button
@@ -154,8 +154,7 @@ export default function MarksApproval() {
             <thead className="bg-gray-50 text-gray-700 font-semibold uppercase text-xs tracking-wider">
               <tr>
                 <th className="px-4 py-3 text-left w-10">#</th>
-                <th className="px-4 py-3 text-left">Roll No</th>
-                <th className="px-4 py-3 text-left">PRN</th>
+                <th className="px-4 py-3 text-left">University PRN</th>
                 <th className="px-4 py-3 text-left">Student Name</th>
                 {examTypes.map(et => (
                   <th key={et.id} className="px-3 py-3 text-right">
@@ -169,8 +168,7 @@ export default function MarksApproval() {
               {students.map((st, idx) => (
                 <tr key={st.student_id} className="hover:bg-gray-50/75 transition-colors">
                   <td className="px-4 py-3 text-gray-400 font-mono text-xs">{idx + 1}</td>
-                  <td className="px-4 py-3 font-mono font-bold text-gray-800">{st.roll_no}</td>
-                  <td className="px-4 py-3 font-mono text-xs text-gray-500">{st.enrollment_no}</td>
+                  <td className="px-4 py-3 font-mono font-bold text-gray-800 text-xs">{st.university_prn || st.enrollment_no}</td>
                   <td className="px-4 py-3 font-medium text-gray-900">{st.student_name}</td>
                   {examTypes.map(et => {
                     const m = st.marks[et.code];

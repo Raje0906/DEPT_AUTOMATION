@@ -54,7 +54,7 @@ export default function StudentResults() {
               )}
             </div>
             <p className="text-xs sm:text-sm text-gray-500 mt-1 font-medium break-words">
-              {data?.student?.name || user?.name} · PRN: <span className="font-mono text-gray-700">{data?.student?.enrollment_no || user?.enrollment_no}</span> · Division: <span className="font-bold text-gray-800">{data?.student?.division || user?.division}</span>
+              {data?.student?.name || user?.name} · PRN: <span className="font-mono text-gray-700">{data?.student?.university_prn || user?.university_prn || data?.student?.enrollment_no || user?.enrollment_no}</span> · Division: <span className="font-bold text-gray-800">{data?.student?.division || user?.division}</span>
             </p>
           </div>
 

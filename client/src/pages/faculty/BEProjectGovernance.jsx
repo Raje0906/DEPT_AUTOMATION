@@ -4053,7 +4053,7 @@ export default function BEProjectGovernance() {
                                 {isExact && <span className="text-[10px] text-emerald-700 font-semibold uppercase tracking-wider">Exact Match</span>}
                               </div>
                               <div className="text-[11px] text-slate-500 font-mono flex items-center gap-2 mt-0.5">
-                                <span>PRN: <strong className="text-navy">{s.enrollment_no || s.roll_no}</strong></span>
+                                <span>PRN: <strong className="text-navy">{s.university_prn || s.enrollment_no || s.roll_no}</strong></span>
                                 <span>·</span>
                                 <span>Div: {s.division || 'BE-1'}</span>
                               </div>
